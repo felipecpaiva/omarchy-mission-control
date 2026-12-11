@@ -191,7 +191,8 @@ Item {
   // object in plugins[] whose id is "henri.missioncontrol". Overlay plugins get
   // no `settings` from the shell, so the file is read here: read-only, never
   // written, and a change on disk applies live. A bad or half-written file
-  // keeps the last good values; a missing one keeps the defaults (all off).
+  // keeps the last good values; a missing or removed one means the defaults
+  // (all off).
   // Testing hook: with MISSION_CONTROL_TEST_CONFIG=<file> that file is read
   // instead, so a harness never touches the real one. Unset in the shell.
   property var config: ({})
@@ -211,6 +212,11 @@ Item {
       } catch (e) {
         // Keep the last good values.
       }
+    }
+    onLoadFailed: error => {
+      // Gone: the defaults. Any other failure keeps the last good values.
+      if (error === FileViewError.FileNotFound)
+        root.config = ({});
     }
   }
   // Spaces strip previews. Each is its own choice; all off is the plain strip.
