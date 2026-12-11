@@ -228,6 +228,13 @@ Item {
     const v = root.config.stripOverflow;
     return typeof v === "number" && isFinite(v) ? Math.max(0, Math.min(0.25, v)) : 0.10;
   }
+  // How many of a desktop's most recent windows a spread preview shows,
+  // 1 to 12; the rest show as "+N". 0 here means "auto" (the default, and
+  // any non-number): as many as stay readable at the preview's size.
+  readonly property int stripSpreadMax: {
+    const v = root.config.stripSpreadMax;
+    return typeof v === "number" && isFinite(v) ? Math.max(1, Math.min(12, Math.round(v))) : 0;
+  }
   // Spread windows cast a shadow, have a thin edge and sit above the
   // preview's border; the desktop behind them darkens a step.
   readonly property bool stripDepth: root.config.stripDepth === true
@@ -2695,6 +2702,42 @@ Item {
         return out;
       }
 
+      // A spread strip tile: its `count` most recent windows packed into the
+      // tile plus its overflow room. `wins` is back to front, so the most
+      // recent are at the end; `spots` match wins.slice(-count) by index.
+      // A fixed stripSpreadMax takes that many; auto takes the most, up to
+      // six, whose smallest copy is still readable, and at least two. Reads
+      // stripTileW, which does not depend on any tile spreading: no loop.
+      readonly property real stripReadableW: Math.max(48, 0.30 * stripTileW)
+      function stripSpreadPlan(wins) {
+        const n = wins.length;
+        const pack = k => {
+          const idx = [];
+          for (let i = n - k; i < n; i++)
+            idx.push(i);
+          return panel.packInto(wins, idx,
+                                -panel.stripTileW * panel.stripOverflow, 0,
+                                panel.stripTileW * (1 + 2 * panel.stripOverflow),
+                                panel.stripTileH * (1 + panel.stripOverflowBelow),
+                                Math.max(2, Math.round(4 * panel.uiScale)),
+                                (panel.stripTileW / panel.monW) * (1 + 2 * panel.stripOverflow));
+        };
+        if (root.stripSpreadMax > 0) {
+          const k = Math.min(n, root.stripSpreadMax);
+          return { count: k, spots: pack(k) };
+        }
+        for (let k = Math.min(n, 6); k >= 2; k--) {
+          const spots = pack(k);
+          let smallest = Infinity;
+          for (let j = 0; j < k; j++)
+            smallest = Math.min(smallest, panel.sizeOf(wins[n - k + j])[0] * spots[j].s);
+          if (smallest >= panel.stripReadableW)
+            return { count: k, spots: spots };
+        }
+        const k = Math.min(n, 2);
+        return { count: k, spots: pack(k) };
+      }
+
       // Show Desktop: every window slides out to whichever screen edge is
       // nearest, leaving a sliver showing, so the wallpaper is clear.
       readonly property real edgeSliver: Math.round(panel.width * 0.03)
@@ -3259,19 +3302,20 @@ Item {
               // Windows that overlap hide each other at this size: a desktop
               // with two floating windows at the same place showed only one.
               // Spread them like the big view does; otherwise keep the real
-              // arrangement. Entries match deskWindows by index. Spread
-              // windows may grow past the tile's sides by stripOverflow and
-              // past its bottom by stripOverflowBelow, to be readable at this
-              // size; never above it, as the strip sits at the screen's top
-              // edge.
-              readonly property var spread: root.stripSpread && panel.overlaps(deskCell.deskWindows)
-                  ? panel.packInto(deskCell.deskWindows, deskCell.deskWindows.map((w, i) => i),
-                                   -panel.stripTileW * panel.stripOverflow, 0,
-                                   panel.stripTileW * (1 + 2 * panel.stripOverflow),
-                                   panel.stripTileH * (1 + panel.stripOverflowBelow),
-                                   Math.max(2, Math.round(4 * panel.uiScale)),
-                                   (panel.stripTileW / panel.monW) * (1 + 2 * panel.stripOverflow))
-                  : null
+              // arrangement. Only the most recent windows that stay readable
+              // are spread (stripSpreadPlan); the rest show as "+N". `spread`
+              // entries match spreadWindows by index. Spread windows may grow
+              // past the tile's sides by stripOverflow and past its bottom by
+              // stripOverflowBelow, to be readable at this size; never above
+              // it, as the strip sits at the screen's top edge.
+              readonly property var spreadPlan: root.stripSpread && panel.overlaps(deskCell.deskWindows)
+                  ? panel.stripSpreadPlan(deskCell.deskWindows) : null
+              readonly property var spread: deskCell.spreadPlan ? deskCell.spreadPlan.spots : null
+              // The windows the spread shows, back to front like deskWindows.
+              readonly property var spreadWindows: deskCell.spreadPlan
+                  ? deskCell.deskWindows.slice(deskCell.deskWindows.length - deskCell.spreadPlan.count) : []
+              readonly property int spreadHidden: deskCell.spreadPlan
+                  ? deskCell.deskWindows.length - deskCell.spreadPlan.count : 0
               // Held during a reorder -- the tile keeps showing what it showed
               // until Hyprland has moved the windows to match it.
               onDeskWindowsLiveChanged: if (!panel.reorderPending && !root.sameList(deskCell.deskWindows, deskCell.deskWindowsLive)) deskCell.deskWindows = deskCell.deskWindowsLive
@@ -3327,6 +3371,10 @@ Item {
                 // front (deskWindowsLive), so the last one that holds `p` is
                 // the one on top.
                 function copyAt(p) {
+                  // The "+N" badge is the tile's, not a window's.
+                  if (moreBadge.visible && p.x >= moreBadge.x && p.x < moreBadge.x + moreBadge.width
+                      && p.y >= moreBadge.y && p.y < moreBadge.y + moreBadge.height)
+                    return null;
                   const r = deskCell.spread ? spreadCopies : thumbCopies;
                   for (let i = r.count - 1; i >= 0; i--) {
                     const c = r.itemAt(i);
@@ -3525,7 +3573,7 @@ Item {
                   z: root.stripDepth ? 1 : 0
 
                   Repeater {
-                    model: deskCell.spread && root.stripDepth ? deskCell.deskWindows : []
+                    model: deskCell.spread && root.stripDepth ? deskCell.spreadWindows : []
                     delegate: RectangularShadow {
                       required property var modelData
                       required property int index
@@ -3545,7 +3593,7 @@ Item {
 
                   Repeater {
                     id: spreadCopies
-                    model: deskCell.spread ? deskCell.deskWindows : []
+                    model: deskCell.spread ? deskCell.spreadWindows : []
                     delegate: thumbCopy
                   }
                 }
@@ -3579,6 +3627,30 @@ Item {
                       duration: Motion.instant
                       easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.easeOut
                     }
+                  }
+                }
+
+                // How many of the desktop's windows the spread leaves out,
+                // at the bottom-right corner, above the copies. No handler:
+                // a tap on it is a tap on the tile.
+                Rectangle {
+                  id: moreBadge
+                  visible: deskCell.spreadHidden > 0
+                  z: 2
+                  readonly property real margin: Math.max(3, Math.round(5 * panel.uiScale))
+                  width: moreText.implicitWidth + Math.round(moreText.font.pixelSize * 0.9)
+                  height: Math.round(moreText.font.pixelSize * 1.5)
+                  radius: height / 2
+                  x: thumb.width - width - margin
+                  y: thumb.height - height - margin
+                  color: Qt.rgba(0, 0, 0, 0.55)
+                  Text {
+                    id: moreText
+                    anchors.centerIn: parent
+                    text: "+" + deskCell.spreadHidden
+                    font.family: root.fontFamily
+                    font.pixelSize: Math.max(8, Math.round(panel.stripLabelSize * 0.8))
+                    color: panel.overlayInk
                   }
                 }
 
