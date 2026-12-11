@@ -2735,12 +2735,27 @@ Item {
 
       // Click anywhere that is not a window or a desktop to dismiss. A
       // TapHandler, not a MouseArea: a MouseArea grabs the press outright and
-      // any handler on a sibling never sees the gesture.
+      // any handler on a sibling never sees the gesture. That cuts both ways:
+      // this one sees every tap too, also the ones a desktop tile or the "+"
+      // acts on. Those handlers run first and mark the tap taken, so it is
+      // left to them.
       TapHandler {
         onTapped: {
+          if (panel.tapTaken) {
+            panel.tapTaken = false;
+            return;
+          }
           if (panel.peek >= 0) panel.peek = -1;
           else root.dismiss();
         }
+      }
+      // Set by a tile or the "+" that acted on the current tap, until the
+      // event is done. A flag, not a look at what is under the tap: the "+"
+      // that adds the last allowed desktop is already hidden by then.
+      property bool tapTaken: false
+      function takeTap() {
+        panel.tapTaken = true;
+        Qt.callLater(() => panel.tapTaken = false);
       }
 
       // Quick Look: index into panel.windows of the window shown large, -1
@@ -3544,14 +3559,20 @@ Item {
                   // number keys (Henri: switching and closing at once felt
                   // wrong). On a window, with the window click setting, it
                   // focuses that window instead.
+                  // The desktop you are on has nowhere to go, so that tap
+                  // closes, like a tap beside it.
                   TapHandler {
                     onTapped: (eventPoint, button) => {
                       const p = eventPoint.position;
                       const copy = root.stripWindowClick ? thumb.copyAt(p) : null;
-                      if (copy)
+                      if (copy) {
+                        panel.takeTap();
                         root.focusWindow(String(copy.modelData.address));
-                      else if (deskCell.wsId >= 0 && p.x >= 0 && p.x < thumb.width && p.y >= 0 && p.y < thumb.height)
+                      } else if (deskCell.wsId >= 0 && !(panel.currentDesktop && panel.currentDesktop.id === deskCell.wsId)
+                                 && p.x >= 0 && p.x < thumb.width && p.y >= 0 && p.y < thumb.height) {
+                        panel.takeTap();
                         panel.switchTo(deskCell.wsId);
+                      }
                     }
                   }
                 }
@@ -3659,7 +3680,10 @@ Item {
             HoverHandler { id: plusHover }
             TapHandler {
               id: plusTap
-              onTapped: panel.addDesktop()
+              onTapped: {
+                panel.takeTap();
+                panel.addDesktop();
+              }
             }
           }
         }
