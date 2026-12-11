@@ -1540,7 +1540,10 @@ Item {
       Connections {
         target: root
         function onShownChanged() {
+          // See pointerFresh: nothing the pointer did before counts.
+          panel.pointerFresh = false;
           if (root.shown) {
+            panel.pointerAtOpen = pointerProbe.point.scenePosition;
             // The thumbnails are there from the first frame (Henri: the strip
             // is open the moment F8 is pressed, no unfolding on hover).
             panel.stripExpanded = true;
@@ -3007,6 +3010,28 @@ Item {
         return slot;
       }
 
+      // Hidden, the surface hears no more of the pointer, so the hover
+      // handlers keep what they hovered when it went away -- the window copy
+      // just clicked, say -- and showed it again on the next open with the
+      // pointer far away. The strip's hover looks wait for a pointer event
+      // after the open at a position other than the one left over from
+      // before, and only count where this handler, over the whole overlay,
+      // puts the pointer.
+      property bool pointerFresh: false
+      property point pointerAtOpen
+      readonly property point pointerScene: pointerProbe.point.scenePosition
+      function pointerIn(item) {
+        const p = item.mapFromItem(null, panel.pointerScene);
+        return p.x >= 0 && p.y >= 0 && p.x < item.width && p.y < item.height;
+      }
+      HoverHandler {
+        id: pointerProbe
+        onPointChanged: if (root.shown && !panel.pointerFresh && pointerProbe.hovered
+            && (pointerProbe.point.scenePosition.x !== panel.pointerAtOpen.x
+                || pointerProbe.point.scenePosition.y !== panel.pointerAtOpen.y))
+          panel.pointerFresh = true
+      }
+
       Item {
         anchors.fill: parent
         focus: true
@@ -3330,7 +3355,7 @@ Item {
                 }
               }
               // Hover (and held): scale 1.02 and a 2 px lift, `instant` both ways.
-              readonly property bool lit: deskHover.hovered || deskCell.held
+              readonly property bool lit: thumb.hovered || deskCell.held
               property real lift: deskCell.lit ? -Motion.px(Motion.hoverLift) : 0
               Behavior on lift {
                 NumberAnimation { duration: Motion.instant; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.easeOut }
@@ -3413,9 +3438,19 @@ Item {
                 // stays at rest: one thing lit at a time. Only the front one
                 // under the pointer, so two overlapping copies never both
                 // light up.
-                readonly property Item hoverCopy: root.stripWindowHover && deskHover.hovered
+                // Hovered by the tile's handler, and really: see pointerFresh.
+                readonly property bool hovered: panel.pointerFresh && deskHover.hovered
+                    && thumb.holds(thumb.mapFromItem(null, panel.pointerScene))
+                readonly property Item hoverCopy: root.stripWindowHover && thumb.hovered
                     ? thumb.copyAt(deskHover.point.position) : null
                 readonly property bool onWindow: !!thumb.hoverCopy
+
+                // The tile's pointer area (thumb coordinates): the tile, and
+                // with a window setting on, the spread windows reaching past it.
+                function holds(p) {
+                  return (p.x >= 0 && p.x < thumb.width && p.y >= 0 && p.y < thumb.height)
+                      || ((root.stripWindowClick || root.stripWindowHover) && !!thumb.copyAt(p));
+                }
 
                 // The front window copy under `p` (thumb coordinates), or null.
                 // Both copy layers fill the thumb, so their children share its
@@ -3607,7 +3642,7 @@ Item {
                     // Spread with depth: the desktop recedes a step so its
                     // windows, which sit above it, stand out.
                     readonly property real spreadExtra: deskCell.spread && root.stripDepth ? 0.12 : 0
-                    readonly property real rest: deskCell.isFocused ? 0.0 : (deskHover.hovered || deskCell.held || deskCell.dropHover ? 0.10 : 0.28)
+                    readonly property real rest: deskCell.isFocused ? 0.0 : (thumb.hovered || deskCell.held || deskCell.dropHover ? 0.10 : 0.28)
                     opacity: Math.min(0.5, rest + spreadExtra)
                     Behavior on opacity {
                       NumberAnimation {
@@ -3676,7 +3711,7 @@ Item {
                   border.width: Math.max(1, Math.round(2 * panel.uiScale))
                   border.color: deskCell.dropHover ? Color.accent
                               : deskCell.isFocused ? Util.alpha(panel.overlayInk, 0.96)
-                              : (deskHover.hovered && !thumb.onWindow) || deskCell.held ? Util.alpha(panel.overlayInk, 0.55)
+                              : (thumb.hovered && !thumb.onWindow) || deskCell.held ? Util.alpha(panel.overlayInk, 0.55)
                               : Util.alpha(panel.overlayInk, 0.16)
                   Behavior on border.color {
                     ColorAnimation {
@@ -3717,7 +3752,7 @@ Item {
                 Rectangle {
                   id: closeBadge
                   readonly property bool wanted: panel.slotIds.length > 1 && Hyprland.usingLua && !deskCell.held
-                      && ((deskHover.hovered && deskCell.unfold > 0.9) || panel.altHeld)
+                      && ((thumb.hovered && deskCell.unfold > 0.9) || panel.altHeld)
                   width: Math.max(20, Math.round(22 * panel.uiScale))
                   height: width
                   radius: width / 2
@@ -3768,8 +3803,7 @@ Item {
                   z: 2
                   containmentMask: QtObject {
                     function contains(point: point): bool {
-                      return (point.x >= 0 && point.x < thumb.width && point.y >= 0 && point.y < thumb.height)
-                          || ((root.stripWindowClick || root.stripWindowHover) && !!thumb.copyAt(point));
+                      return thumb.holds(point);
                     }
                   }
 
@@ -3848,7 +3882,7 @@ Item {
           Rectangle {
             id: plusTile
             readonly property bool dropHover: panel.dragWindow >= 0 && panel.dropSlot === -1
-            readonly property bool lit: plusHover.hovered || plusTile.dropHover
+            readonly property bool lit: (panel.pointerFresh && plusHover.hovered && panel.pointerIn(plusTile)) || plusTile.dropHover
             // Unfolds with the thumbnails, last in the row.
             property real unfold: panel.stripExpanded ? 1 : 0
             Behavior on unfold {
