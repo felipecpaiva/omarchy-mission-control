@@ -2918,12 +2918,24 @@ Item {
 
       // Click anywhere that is not a window or a desktop to dismiss. A
       // TapHandler, not a MouseArea: a MouseArea grabs the press outright and
-      // any handler on a sibling never sees the gesture.
+      // any handler on a sibling never sees the gesture. That cuts both ways:
+      // this one sees every tap too, also the ones a desktop tile or the "+"
+      // acts on, so those are left to them.
       TapHandler {
-        onTapped: {
+        onTapped: eventPoint => {
+          if (panel.stripTakesTap(eventPoint.scenePosition))
+            return;
           if (panel.peek >= 0) panel.peek = -1;
           else root.dismiss();
         }
+      }
+      function stripTakesTap(scenePos) {
+        for (let i = 0; i < tileRepeater.count; i++) {
+          const hit = tileRepeater.itemAt(i)?.hit;
+          if (hit && hit.visible && hit.acts(hit.mapFromItem(null, scenePos)))
+            return true;
+        }
+        return plusTile.visible && plusTile.contains(plusTile.mapFromItem(null, scenePos));
       }
 
       // Quick Look: index into panel.windows of the window shown large, -1
@@ -3187,11 +3199,14 @@ Item {
           }
 
           Repeater {
+            id: tileRepeater
             model: panel.slotIds.length
 
             delegate: Item {
               id: deskCell
               required property int index
+              // The pointer area below, for the backdrop tap to ask.
+              readonly property Item hit: tileHit
               width: panel.stripTileW
               height: panel.stripTileH
 
@@ -3708,8 +3723,17 @@ Item {
                 // each other only the front one ever acts. Below the "x" (z),
                 // which takes its own presses.
                 Item {
+                  id: tileHit
                   anchors.fill: parent
                   z: 2
+                  // What a tap at p does here: a window (with the window
+                  // click setting) or another desktop. The desktop you are on
+                  // has nowhere to go, so that tap closes, like a tap beside it.
+                  function acts(p: point): bool {
+                    return (root.stripWindowClick && !!thumb.copyAt(p))
+                        || (deskCell.wsId >= 0 && !(panel.currentDesktop && panel.currentDesktop.id === deskCell.wsId)
+                            && p.x >= 0 && p.x < thumb.width && p.y >= 0 && p.y < thumb.height);
+                  }
                   containmentMask: QtObject {
                     function contains(point: point): bool {
                       return (point.x >= 0 && point.x < thumb.width && point.y >= 0 && point.y < thumb.height)
@@ -3728,7 +3752,7 @@ Item {
                       const copy = root.stripWindowClick ? thumb.copyAt(p) : null;
                       if (copy)
                         root.focusWindow(String(copy.modelData.address));
-                      else if (deskCell.wsId >= 0 && p.x >= 0 && p.x < thumb.width && p.y >= 0 && p.y < thumb.height)
+                      else if (tileHit.acts(p))
                         panel.switchTo(deskCell.wsId);
                     }
                   }
