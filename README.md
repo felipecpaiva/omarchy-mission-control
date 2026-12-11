@@ -141,9 +141,9 @@ also while the overview is open. With every extra on and a thicker ring:
 | Key | Default | What it does |
 | --- | --- | --- |
 | `stripSpread` | `false` | Overlapping windows in a preview are spread apart, so each one shows |
-| `stripOverflow` | `0.10` | How far spread windows may reach past the preview, as a share of it, to the sides (half that below); 0 to 0.25, 0 keeps them inside. Only used with `stripSpread` |
+| `stripOverflow` | `0.10` | How far spread windows may reach past the preview, as a share of it, to the sides (half that below); 0 to 0.25, 0 keeps them inside when they fit. Only used with `stripSpread` |
 | `stripDepth` | `false` | Spread windows cast a shadow, have a thin edge and sit above the preview's border; the desktop behind them darkens a step |
-| `stripTallPreviews` | `false` | Previews fill the strip; the desktop numbers sit below it |
+| `stripTallPreviews` | `false` | Previews use the full strip height; the numbers move below the previews |
 | `stripWindowClick` | `false` | Clicking a window in a preview focuses that window instead of switching desktop |
 | `stripWindowHover` | `false` | The pointer on a window in a preview outlines that window, and the preview's own border stays at rest |
 | `selectionWidth` | about 3 px, scaled to the screen | Width of the ring around the selected window in the big view, in px; 1 to 12, rounded |
