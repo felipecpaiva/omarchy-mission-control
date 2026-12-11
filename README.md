@@ -16,14 +16,14 @@ strip shows live thumbnails from the first frame -- with a "+" at the right end
 for a new desktop and an "x" on each thumbnail to remove one. Drag a window
 onto a thumbnail (or onto the "+") to move it there.
 
-Three modes as in macOS, plus All desktops:
+Three modes as in macOS, plus All windows:
 
 | Mode | What it shows | Open with |
 | --- | --- | --- |
 | **Mission Control** | the Spaces strip and the current desktop's windows | F8, four fingers up |
 | **App Exposé** | one app's windows from every desktop, packed side by side; windows the dock has minimized in a smaller row underneath; `Tab` moves on to the next app | F9 (or SHIFT+F8), four fingers down |
 | **Show Desktop** | every window slid out to the nearest screen edge, only a sliver left, so the wallpaper is clear | CTRL+F8 |
-| **All desktops** | every desktop of this monitor side by side, each in its own box with its windows (overlapping ones spread apart), the current one outlined; minimized windows in the smaller row underneath; no strip | ALT+F8 |
+| **All windows** | every window from every desktop, packed like App Exposé, minimized ones in the smaller row underneath; no strip | ALT+F8 |
 
 Pressing the same key again closes; another mode's key switches in place, the
 windows gliding to their new places.
@@ -50,7 +50,7 @@ Then bind keys — plugins cannot bind keys themselves. In `~/.config/hypr/bindi
 o.bind("F8", "Mission Control", hl.dsp.event("mission-control toggle"))
 o.bind("SHIFT + F8", "App Exposé", hl.dsp.event("mission-control toggle app"))
 o.bind("CTRL + F8", "Show Desktop", hl.dsp.event("mission-control toggle desktop"))
-o.bind("ALT + F8", "All desktops", hl.dsp.event("mission-control toggle all"))
+o.bind("ALT + F8", "All windows", hl.dsp.event("mission-control toggle all"))
 ```
 
 Any key works; F8 is only what this machine had free. The shell's IPC works
@@ -64,7 +64,7 @@ Touchpad gestures are optional and live in [`install/gestures.lua`](install/gest
 The overview tracks a four-finger vertical swipe live: the windows shrink as your
 fingers move, and on release it settles open or closed by distance and speed.
 Up is Mission Control, down is App Exposé of the app you are in (macOS).
-To make up open All desktops instead, pass `"all"` as the extra mode argument
+To make up open All windows instead, pass `"all"` as the extra mode argument
 of the start event (see the comment at the top of `gestures.lua`).
 A four-finger sideways swipe inside the overview slides between desktops, the
 next one coming in beside the current one; outside it stays Hyprland's normal
