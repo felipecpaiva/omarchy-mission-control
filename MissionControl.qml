@@ -3171,6 +3171,12 @@ Item {
                 width: panel.stripTileW
                 height: panel.stripTileH
 
+                // The window copy under the pointer, if any. While there is
+                // one, it takes the hover outline and the desktop's border
+                // stays at rest: one thing lit at a time.
+                property Item hoverCopy: null
+                readonly property bool onWindow: !!thumb.hoverCopy
+
                 // The window copy closest to the front under `p` (thumb
                 // coordinates), or null. Both copy layers fill the thumb, so
                 // their children share its coordinates; copies never overlap
@@ -3188,7 +3194,11 @@ Item {
                 Component {
                   id: thumbCopy
 
-                  ScreencopyView {
+                  // A plain Item carries the geometry (copyAt() reads it) so
+                  // the outlines can sit outside the copy's own rounded
+                  // mask: the layer effect on the ScreencopyView renders its
+                  // children through the mask too.
+                  Item {
                     id: copyView
                     required property var modelData
                     required property int index
@@ -3206,72 +3216,114 @@ Item {
                     readonly property var size: (ipc && ipc.size) ? ipc.size : [0, 0]
 
                     readonly property var spot: deskCell.spread ? deskCell.spread[index] : null
+                    readonly property real cornerRadius: spot ? root.decoRounding * spot.s : 0
                     x: spot ? spot.x : (at[0] - panel.monX) * k
                     y: spot ? spot.y : (at[1] - panel.monY) * k
                     width: size[0] * (spot ? spot.s : k)
                     height: size[1] * (spot ? spot.s : k)
 
-                    // No capture source at all while hidden. ScreencopyView
-                    // requests a frame from the compositor the moment it has
-                    // a source, regardless of `live`, so a bare
-                    // `captureSource` here means every screen change (or
-                    // shell start) fires one capture per window while the
-                    // overlay is not even visible. Null tears the context
-                    // down; `shown` flipping true creates it and captures.
-                    // Nor while the strip is folded: nothing of it shows,
-                    // and most opens never unfold it.
-                    captureSource: root.shown && panel.stripExpanded ? modelData.wayland : null
-                    // Live, but only while shown. This plugin stays
-                    // mounted, so an unconditional `live: true` would keep
-                    // pulling frames of every window on every workspace
-                    // forever, for a view nobody is looking at.
-                    //
-                    // A one-shot `live: false` + captureFrame() on open was
-                    // tried, to cut the cost of capturing every window on
-                    // every desktop. Reverted: the high CPU that motivated
-                    // it turned out to be an artifact of measuring while a
-                    // terminal was animating on the captured desktop, not a
-                    // standing cost -- and one-shot capture of an
-                    // *off-screen* toplevel is unverified, where live
-                    // capture of one is measured and works. Do not
-                    // reintroduce it without a window open on another
-                    // workspace to test against.
-                    // ...and not until the shrink has finished: every
-                    // frame of another desktop is a render Hyprland does
-                    // just for us, and doing that for all desktops while
-                    // the windows are moving is what dropped frames. The
-                    // source above still takes one frame straight away.
-                    live: root.shown && root.settled && panel.stripExpanded
-                    paintCursor: false
-
-                    // Spread copies live outside the tile's mask: each gets
-                    // its own rounded corners, the real window's radius at
-                    // this scale, and the tile's dim.
-                    layer.enabled: !!copyView.spot
-                    layer.smooth: true
-                    layer.effect: MultiEffect {
-                      maskEnabled: true
-                      maskSource: copyMask
-                      maskThresholdMin: 0.5
-                      maskSpreadAtMin: 1.0
-                    }
-                    Item {
-                      id: copyMask
+                    ScreencopyView {
                       anchors.fill: parent
+                      // No capture source at all while hidden. ScreencopyView
+                      // requests a frame from the compositor the moment it has
+                      // a source, regardless of `live`, so a bare
+                      // `captureSource` here means every screen change (or
+                      // shell start) fires one capture per window while the
+                      // overlay is not even visible. Null tears the context
+                      // down; `shown` flipping true creates it and captures.
+                      // Nor while the strip is folded: nothing of it shows,
+                      // and most opens never unfold it.
+                      captureSource: root.shown && panel.stripExpanded ? copyView.modelData.wayland : null
+                      // Live, but only while shown. This plugin stays
+                      // mounted, so an unconditional `live: true` would keep
+                      // pulling frames of every window on every workspace
+                      // forever, for a view nobody is looking at.
+                      //
+                      // A one-shot `live: false` + captureFrame() on open was
+                      // tried, to cut the cost of capturing every window on
+                      // every desktop. Reverted: the high CPU that motivated
+                      // it turned out to be an artifact of measuring while a
+                      // terminal was animating on the captured desktop, not a
+                      // standing cost -- and one-shot capture of an
+                      // *off-screen* toplevel is unverified, where live
+                      // capture of one is measured and works. Do not
+                      // reintroduce it without a window open on another
+                      // workspace to test against.
+                      // ...and not until the shrink has finished: every
+                      // frame of another desktop is a render Hyprland does
+                      // just for us, and doing that for all desktops while
+                      // the windows are moving is what dropped frames. The
+                      // source above still takes one frame straight away.
+                      live: root.shown && root.settled && panel.stripExpanded
+                      paintCursor: false
+
+                      // Spread copies live outside the tile's mask: each gets
+                      // its own rounded corners, the real window's radius at
+                      // this scale, and the tile's dim.
                       layer.enabled: !!copyView.spot
-                      visible: false
+                      layer.smooth: true
+                      layer.effect: MultiEffect {
+                        maskEnabled: true
+                        maskSource: copyMask
+                        maskThresholdMin: 0.5
+                        maskSpreadAtMin: 1.0
+                      }
+                      Item {
+                        id: copyMask
+                        anchors.fill: parent
+                        layer.enabled: !!copyView.spot
+                        visible: false
+                        Rectangle {
+                          anchors.fill: parent
+                          radius: copyView.cornerRadius
+                          color: "black"
+                        }
+                      }
+                      // The tile's dim, without the extra the desktop layer
+                      // takes while spread: the windows stay in front.
                       Rectangle {
                         anchors.fill: parent
-                        radius: copyView.spot ? root.decoRounding * copyView.spot.s : 0
-                        color: "black"
+                        visible: !!copyView.spot
+                        color: "#05060a"
+                        opacity: Math.max(0, thumbDim.opacity - (deskCell.spread ? thumbDim.spreadExtra : 0))
                       }
+                    }
+
+                    // A thin edge so a spread window separates from the
+                    // wallpaper behind it; the hover outline replaces it.
+                    Rectangle {
+                      anchors.fill: parent
+                      visible: !!copyView.spot && !copyHover.hovered
+                      radius: copyView.cornerRadius
+                      color: "transparent"
+                      border.width: 1
+                      border.color: Util.alpha(panel.overlayInk, 0.22)
                     }
                     Rectangle {
                       anchors.fill: parent
-                      visible: !!copyView.spot
-                      color: "#05060a"
-                      opacity: thumbDim.opacity
+                      radius: copyView.cornerRadius
+                      color: "transparent"
+                      border.width: Math.max(1, Math.round(2 * panel.uiScale))
+                      border.color: Util.alpha(panel.overlayInk, 0.9)
+                      opacity: copyHover.hovered ? 1 : 0
+                      Behavior on opacity {
+                        NumberAnimation {
+                          duration: Motion.instant
+                          easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.easeOut
+                        }
+                      }
                     }
+
+                    HoverHandler {
+                      id: copyHover
+                      onHoveredChanged: {
+                        if (hovered)
+                          thumb.hoverCopy = copyView;
+                        else if (thumb.hoverCopy === copyView)
+                          thumb.hoverCopy = null;
+                      }
+                    }
+                    Component.onDestruction: if (thumb.hoverCopy === copyView) thumb.hoverCopy = null
 
                     // A tap on a window goes to that window, like one in the
                     // big view. The tile's own TapHandler skips taps on a
@@ -3321,7 +3373,11 @@ Item {
                     id: thumbDim
                     anchors.fill: parent
                     color: "#05060a"
-                    opacity: deskCell.isFocused ? 0.0 : (deskHover.hovered || deskCell.held || deskCell.dropHover ? 0.10 : 0.28)
+                    // Spread: the desktop recedes a step so its windows,
+                    // which sit above it, stand out.
+                    readonly property real spreadExtra: 0.12
+                    readonly property real rest: deskCell.isFocused ? 0.0 : (deskHover.hovered || deskCell.held || deskCell.dropHover ? 0.10 : 0.28)
+                    opacity: Math.min(0.5, rest + (deskCell.spread ? spreadExtra : 0))
                     Behavior on opacity {
                       NumberAnimation {
                         duration: Motion.instant
@@ -3332,9 +3388,32 @@ Item {
                 }
 
                 // Spread windows may reach past the tile, so they sit above
-                // the masked layer instead of in it.
+                // the masked layer instead of in it -- shadows first, so no
+                // window's shadow falls on a neighbour. Above the desktop's
+                // border too (z), so the border never crosses a window: the
+                // whole tile is the back layer.
                 Item {
                   anchors.fill: parent
+                  z: 1
+
+                  Repeater {
+                    model: deskCell.spread ? deskCell.deskWindows : []
+                    delegate: RectangularShadow {
+                      required property var modelData
+                      required property int index
+                      readonly property var ipc: modelData.lastIpcObject
+                      readonly property var size: (ipc && ipc.size) ? ipc.size : [0, 0]
+                      readonly property var spot: deskCell.spread ? deskCell.spread[index] : null
+                      x: spot ? spot.x : 0
+                      y: spot ? spot.y : 0
+                      width: spot ? size[0] * spot.s : 0
+                      height: spot ? size[1] * spot.s : 0
+                      radius: spot ? root.decoRounding * spot.s : 0
+                      color: Qt.rgba(0, 0, 0, 0.55)
+                      blur: Math.round(10 * panel.uiScale)
+                      offset.y: Math.round(3 * panel.uiScale)
+                    }
+                  }
 
                   Repeater {
                     id: spreadCopies
@@ -3365,7 +3444,7 @@ Item {
                   border.width: Math.max(1, Math.round(2 * panel.uiScale))
                   border.color: deskCell.dropHover ? Color.accent
                               : deskCell.isFocused ? Util.alpha(panel.overlayInk, 0.96)
-                              : deskHover.hovered || deskCell.held ? Util.alpha(panel.overlayInk, 0.55)
+                              : (deskHover.hovered && !thumb.onWindow) || deskCell.held ? Util.alpha(panel.overlayInk, 0.55)
                               : Util.alpha(panel.overlayInk, 0.16)
                   Behavior on border.color {
                     ColorAnimation {
