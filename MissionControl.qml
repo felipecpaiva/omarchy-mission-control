@@ -3105,6 +3105,17 @@ Item {
               readonly property bool dropHover: panel.dragWindow >= 0 && panel.dropSlot === deskCell.shownSlot
 
               property var deskWindows: []
+              // Windows that overlap hide each other at this size: a desktop
+              // with two floating windows at the same place showed only one.
+              // Spread them like the big view does; otherwise keep the real
+              // arrangement. Entries match deskWindows by index.
+              readonly property var spread: panel.overlaps(deskCell.deskWindows)
+                  ? panel.packInto(deskCell.deskWindows, deskCell.deskWindows.map((w, i) => i),
+                                   panel.stripTileW * 0.06, panel.stripTileH * 0.06,
+                                   panel.stripTileW * 0.88, panel.stripTileH * 0.88,
+                                   Math.max(2, Math.round(4 * panel.uiScale)),
+                                   panel.stripTileW / panel.monW)
+                  : null
               // Held during a reorder -- the tile keeps showing what it showed
               // until Hyprland has moved the windows to match it.
               onDeskWindowsLiveChanged: if (!panel.reorderPending && !root.sameList(deskCell.deskWindows, deskCell.deskWindowsLive)) deskCell.deskWindows = deskCell.deskWindowsLive
@@ -3176,6 +3187,7 @@ Item {
 
                     delegate: ScreencopyView {
                       required property var modelData
+                      required property int index
                       readonly property var ipc: modelData.lastIpcObject
                       readonly property real k: panel.stripTileW / panel.monW
 
@@ -3189,10 +3201,11 @@ Item {
                       readonly property var at: (ipc && ipc.at) ? ipc.at : [0, 0]
                       readonly property var size: (ipc && ipc.size) ? ipc.size : [0, 0]
 
-                      x: (at[0] - panel.monX) * k
-                      y: (at[1] - panel.monY) * k
-                      width: size[0] * k
-                      height: size[1] * k
+                      readonly property var spot: deskCell.spread ? deskCell.spread[index] : null
+                      x: spot ? spot.x : (at[0] - panel.monX) * k
+                      y: spot ? spot.y : (at[1] - panel.monY) * k
+                      width: size[0] * (spot ? spot.s : k)
+                      height: size[1] * (spot ? spot.s : k)
 
                       // No capture source at all while hidden. ScreencopyView
                       // requests a frame from the compositor the moment it has
