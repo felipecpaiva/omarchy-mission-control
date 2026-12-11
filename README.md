@@ -144,9 +144,9 @@ also while the overview is open. With every extra on and a thicker ring:
 | --- | --- | --- |
 | `stripSpread` | `false` | Overlapping windows in a preview are spread apart, so each one shows |
 | `stripOverflow` | `0.10` | How far spread windows may reach past the preview, as a share of it, to the sides (half that below); 0 to 0.25, 0 keeps them inside when they fit. Only used with `stripSpread` |
-| `stripSpreadMax` | `auto` | How many of a desktop's most recent windows a spread preview shows; auto picks as many as stay readable at the preview's size; the rest show as +N. A number is 1 to 12, rounded. Only used with `stripSpread` |
+| `stripSpreadMax` | `auto` | How many of a desktop's most recent windows a spread preview shows; auto shows as many as stay readable at the preview's size, at most 6 and at least 2; the rest show as +N. A number is 1 to 12, rounded. Only used with `stripSpread` |
 | `stripDepth` | `false` | Spread windows cast a shadow, have a thin edge and sit above the preview's border; the desktop behind them darkens a step |
-| `stripTallPreviews` | `false` | Previews use the full strip height; the numbers move below the previews |
+| `stripTallPreviews` | `false` | Previews use up to the full strip height; the numbers sit below the previews |
 | `stripWindowClick` | `false` | Clicking a window in a preview focuses that window instead of switching desktop |
 | `stripWindowHover` | `false` | The pointer on a window in a preview outlines that window in the selection colour, like the selection ring, and the preview's own border stays at rest |
 | `selectionWidth` | about 3 px, scaled to the screen | Width of the ring around the selected window in the big view only (the window outline in a preview stays thin), in px; 1 to 12, rounded. The ring sits outside the window, so it frames the whole window |

@@ -223,14 +223,16 @@ Item {
   // Overlapping windows in a preview are spread apart.
   readonly property bool stripSpread: root.config.stripSpread === true
   // How far spread windows may reach past the preview, as a share of it, to
-  // the sides (half that below). Only with stripSpread; 0 keeps them inside.
+  // the sides (half that below). Only with stripSpread; 0 keeps them inside
+  // when they fit.
   readonly property real stripOverflow: {
     const v = root.config.stripOverflow;
     return typeof v === "number" && isFinite(v) ? Math.max(0, Math.min(0.25, v)) : 0.10;
   }
   // How many of a desktop's most recent windows a spread preview shows,
   // 1 to 12; the rest show as "+N". 0 here means "auto" (the default, and
-  // any non-number): as many as stay readable at the preview's size.
+  // any non-number): as many as stay readable at the preview's size, at
+  // most 6 and at least 2.
   readonly property int stripSpreadMax: {
     const v = root.config.stripSpreadMax;
     return typeof v === "number" && isFinite(v) ? Math.max(1, Math.min(12, Math.round(v))) : 0;
@@ -238,7 +240,8 @@ Item {
   // Spread windows cast a shadow, have a thin edge and sit above the
   // preview's border; the desktop behind them darkens a step.
   readonly property bool stripDepth: root.config.stripDepth === true
-  // Previews fill the strip's band; the desktop numbers sit below it.
+  // Previews use up to the strip's full height; the desktop numbers sit
+  // below the previews.
   readonly property bool stripTallPreviews: root.config.stripTallPreviews === true
   // A tap on a window in a preview focuses that window.
   readonly property bool stripWindowClick: root.config.stripWindowClick === true
@@ -2437,7 +2440,8 @@ Item {
       // sits under that.
       readonly property real stripOverflowBelow: stripOverflow / 2
       // The tallest a tile may be: the unfolded strip but for its padding,
-      // and the label band too unless the previews are tall.
+      // and the label band too unless the previews are tall. Tiles may stop
+      // short of it when the width runs out first.
       readonly property real stripTileHMax:
           stripFullH - (root.stripTallPreviews ? 0 : stripLabelBand) - stripPad * 2
       // The room a spread tile gets on each side: its share of the tile.
@@ -2462,12 +2466,15 @@ Item {
       // size when a desktop starts or stops spreading: n tiles of width W and
       // between each pair the base gap plus 2 * stripOverflow * W. Solved for
       // W, so the overflow shrinks with the tiles and never eats them.
+      // Until the panel has a size, every tile is 1 by 1: a zero width or
+      // height would make the sizes below NaN or infinite.
+      readonly property bool stripSized: panel.width > 0 && panel.height > 0
       readonly property real stripTileWFit: ((panel.width * 0.86) - (deskCount - 1) * stripGapBase)
           / (deskCount + 2 * stripOverflow * (deskCount - 1))
-      readonly property real stripTileH: Math.max(1, Math.min(
+      readonly property real stripTileH: !stripSized ? 1 : Math.max(1, Math.min(
           stripTileHMax,
           stripTileWFit * (panel.height / panel.width)))
-      readonly property real stripTileW: Math.max(1, stripTileH * panel.width / panel.height)
+      readonly property real stripTileW: !stripSized ? 1 : Math.max(1, stripTileH * panel.width / panel.height)
       // The "+" is half a thumbnail wide, at the right edge (macOS).
       readonly property real plusW: Math.round(panel.stripTileW * 0.5)
       readonly property real plusX: panel.width - panel.stripPad * 2 - panel.plusW
@@ -2949,22 +2956,25 @@ Item {
       // TapHandler, not a MouseArea: a MouseArea grabs the press outright and
       // any handler on a sibling never sees the gesture. That cuts both ways:
       // this one sees every tap too, also the ones a desktop tile or the "+"
-      // acts on, so those are left to them.
+      // acts on. Those handlers run first and mark the tap taken, so it is
+      // left to them.
       TapHandler {
-        onTapped: eventPoint => {
-          if (panel.stripTakesTap(eventPoint.scenePosition))
+        onTapped: {
+          if (panel.tapTaken) {
+            panel.tapTaken = false;
             return;
+          }
           if (panel.peek >= 0) panel.peek = -1;
           else root.dismiss();
         }
       }
-      function stripTakesTap(scenePos) {
-        for (let i = 0; i < tileRepeater.count; i++) {
-          const hit = tileRepeater.itemAt(i)?.hit;
-          if (hit && hit.visible && hit.acts(hit.mapFromItem(null, scenePos)))
-            return true;
-        }
-        return plusTile.visible && plusTile.contains(plusTile.mapFromItem(null, scenePos));
+      // Set by a tile or the "+" that acted on the current tap, until the
+      // event is done. A flag, not a look at what is under the tap: the "+"
+      // that adds the last allowed desktop is already hidden by then.
+      property bool tapTaken: false
+      function takeTap() {
+        panel.tapTaken = true;
+        Qt.callLater(() => panel.tapTaken = false);
       }
 
       // Quick Look: index into panel.windows of the window shown large, -1
@@ -3163,8 +3173,9 @@ Item {
             color: Util.alpha(panel.overlayInk, panel.hairlineAlpha)
           }
 
-          // Top of the thumbnail row: tall, the tiles fill the unfolded
-          // strip; otherwise centred in it above the labels.
+          // Top of the thumbnail row: tall, the tiles start at the padding
+          // and use up to the strip's full height; otherwise centred in it
+          // above the labels.
           readonly property real rowY: root.stripTallPreviews
               ? panel.stripPad
               : Math.round((panel.stripFullH - panel.stripTileH - panel.stripLabelBand) / 2)
@@ -3187,8 +3198,8 @@ Item {
               readonly property bool marked: panel.displayOrder[slotLabel.index] === panel.focusedTile
               x: panel.slotXs[slotLabel.index] ?? 0
               // Folded: on their own in the band. Unfolding, they travel down
-              // under the thumbnails; with tall previews under the band,
-              // below the room a spread tile's windows take past its bottom
+              // under the thumbnails; with tall previews below the previews
+              // and the room a spread tile's windows take past their bottom
               // (text is moved, never scaled).
               y: !panel.stripExpanded ? strip.foldedLabelY
                  : root.stripTallPreviews
@@ -3228,14 +3239,11 @@ Item {
           }
 
           Repeater {
-            id: tileRepeater
             model: panel.slotIds.length
 
             delegate: Item {
               id: deskCell
               required property int index
-              // The pointer area below, for the backdrop tap to ask.
-              readonly property Item hit: tileHit
               width: panel.stripTileW
               height: panel.stripTileH
 
@@ -3413,11 +3421,15 @@ Item {
                 // Both copy layers fill the thumb, so their children share its
                 // coordinates. The copies are drawn in model order, back to
                 // front (deskWindowsLive), so the last one that holds `p` is
-                // the one on top.
+                // the one on top. Only spread copies are drawn past the
+                // tile; a plain copy is cut off at its edge, so it is only
+                // hit inside the tile.
                 function copyAt(p) {
                   // The "+N" badge is the tile's, not a window's.
                   if (moreBadge.visible && p.x >= moreBadge.x && p.x < moreBadge.x + moreBadge.width
                       && p.y >= moreBadge.y && p.y < moreBadge.y + moreBadge.height)
+                    return null;
+                  if (!deskCell.spread && !(p.x >= 0 && p.x < thumb.width && p.y >= 0 && p.y < thumb.height))
                     return null;
                   const r = deskCell.spread ? spreadCopies : thumbCopies;
                   for (let i = r.count - 1; i >= 0; i--) {
@@ -3752,17 +3764,8 @@ Item {
                 // each other only the front one ever acts. Below the "x" (z),
                 // which takes its own presses.
                 Item {
-                  id: tileHit
                   anchors.fill: parent
                   z: 2
-                  // What a tap at p does here: a window (with the window
-                  // click setting) or another desktop. The desktop you are on
-                  // has nowhere to go, so that tap closes, like a tap beside it.
-                  function acts(p: point): bool {
-                    return (root.stripWindowClick && !!thumb.copyAt(p))
-                        || (deskCell.wsId >= 0 && !(panel.currentDesktop && panel.currentDesktop.id === deskCell.wsId)
-                            && p.x >= 0 && p.x < thumb.width && p.y >= 0 && p.y < thumb.height);
-                  }
                   containmentMask: QtObject {
                     function contains(point: point): bool {
                       return (point.x >= 0 && point.x < thumb.width && point.y >= 0 && point.y < thumb.height)
@@ -3775,14 +3778,20 @@ Item {
                   // number keys (Henri: switching and closing at once felt
                   // wrong). On a window, with the window click setting, it
                   // focuses that window instead.
+                  // The desktop you are on has nowhere to go, so that tap
+                  // closes, like a tap beside it.
                   TapHandler {
                     onTapped: (eventPoint, button) => {
                       const p = eventPoint.position;
                       const copy = root.stripWindowClick ? thumb.copyAt(p) : null;
-                      if (copy)
+                      if (copy) {
+                        panel.takeTap();
                         root.focusWindow(String(copy.modelData.address));
-                      else if (tileHit.acts(p))
+                      } else if (deskCell.wsId >= 0 && !(panel.currentDesktop && panel.currentDesktop.id === deskCell.wsId)
+                                 && p.x >= 0 && p.x < thumb.width && p.y >= 0 && p.y < thumb.height) {
+                        panel.takeTap();
                         panel.switchTo(deskCell.wsId);
+                      }
                     }
                   }
                 }
@@ -3890,7 +3899,10 @@ Item {
             HoverHandler { id: plusHover }
             TapHandler {
               id: plusTap
-              onTapped: panel.addDesktop()
+              onTapped: {
+                panel.takeTap();
+                panel.addDesktop();
+              }
             }
           }
         }
