@@ -20,7 +20,7 @@
 -- cannot remove a gesture registered earlier in the session. After editing,
 -- log out and back in.
 --
--- To make swipe up open All windows instead of Mission Control, pass "all" as
+-- To make swipe up open All desktops instead of Mission Control, pass "all" as
 -- the 4th argument of the start event:
 --   start = function(e) mc_event("start", ..., e.time_ms, "all") end
 

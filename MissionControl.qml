@@ -77,9 +77,9 @@ Item {
   //            on to the next app.
   // "desktop": Show Desktop -- every window slides out to the nearest screen
   //            edge, leaving a sliver, so the wallpaper is clear (CTRL+F8).
-  // "all":     All windows -- every window from every desktop of this
-  //            monitor, packed like App Exposé; no strip (bind it yourself,
-  //            e.g. ALT + F8).
+  // "all":     All desktops -- every desktop of this monitor side by side,
+  //            each in its own box with its windows; no strip (bind it
+  //            yourself, e.g. ALT + F8).
   property string mode: "mission"
   readonly property bool missionMode: root.mode === "mission"
   readonly property bool appMode: root.mode === "app"
@@ -219,7 +219,7 @@ Item {
   //   {"mode":"app"}            App Exposé of the active app
   //   {"mode":"app","app":"…"}  App Exposé of that app id
   //   {"mode":"desktop"}        Show Desktop
-  //   {"mode":"all"}            All windows
+  //   {"mode":"all"}            All desktops
   // Summoned again while up in another mode, the overview changes mode in
   // place: the windows glide to their new places instead of closing and
   // reopening.
@@ -956,7 +956,7 @@ Item {
   // Hyprland's gesture callbacks (input.lua) forward the raw finger motion as
   // custom socket events:
   // "mission-control-gesture:<phase>:<value>:<time_ms>[:<mode>]". The optional
-  // <mode> on the start names what an up swipe opens: "all" for All windows,
+  // <mode> on the start names what an up swipe opens: "all" for All desktops,
   // anything else Mission Control.
   // Spawning a process per update would be far too slow for that; the event
   // socket is already open and costs nothing.
@@ -2078,7 +2078,7 @@ Item {
             panel.windows = panel.windowsLive;
         }
       }
-      // App Exposé shows one app from every desktop, All windows every window
+      // App Exposé shows one app from every desktop, All desktops every window
       // from every desktop; the other modes the current desktop.
       readonly property var windowsLive: root.allMode ? panel.appWindows("", true)
                                          : root.appMode ? panel.appWindows(root.appClass)
@@ -2424,8 +2424,10 @@ Item {
       // changes it (mode, strip, a window closing).
       readonly property var layout: {
         const wins = panel.windows;
-        if (root.appMode || root.allMode)
+        if (root.appMode)
           return panel.packLayout(wins);
+        if (root.allMode)
+          return panel.gridLayout(wins);
         if (root.desktopMode)
           return panel.edgeLayout(wins);
         // One origin per desktop: each page is its own shrunken desktop.
@@ -2488,12 +2490,110 @@ Item {
         for (let i = 0; i < wins.length; i++)
           (panel.isMinimized(wins[i]) ? mini : main).push(i);
         const gap = Math.round(28 * panel.uiScale);
-        const bandH = mini.length > 0 ? Math.round(panel.exposeAreaH * 0.22) : 0;
+        const bandH = panel.minimizedBandH(wins);
         const placed = panel.packInto(wins, main, panel.exposeAreaX, panel.exposeAreaY,
                                       panel.exposeAreaW, panel.exposeAreaH - bandH, gap, 1);
         for (let i = 0; i < placed.length; i++)
           out[main[i]] = placed[i];
         if (mini.length > 0) {
+          const row = panel.packInto(wins, mini, panel.exposeAreaX, panel.exposeAreaY + panel.exposeAreaH - bandH + gap,
+                                     panel.exposeAreaW, bandH - gap, gap, 0.6);
+          for (let i = 0; i < row.length; i++) {
+            row[i].minimized = true;
+            out[mini[i]] = row[i];
+          }
+        }
+        const cur = panel.currentDesktop;
+        for (let i = 0; i < wins.length; i++) {
+          if (!out[i])
+            out[i] = { x: panel.exposeAreaX, y: panel.exposeAreaY, s: 0.5, minimized: false };
+          const ws = wins[i].workspace;
+          out[i].onScreen = !!(cur && ws && ws.id === cur.id);
+        }
+        return out;
+      }
+
+      // Height of the bottom band for minimized windows: only when any exist.
+      function minimizedBandH(wins) {
+        for (let i = 0; i < wins.length; i++)
+          if (panel.isMinimized(wins[i]))
+            return Math.round(panel.exposeAreaH * 0.22);
+        return 0;
+      }
+
+      // All desktops: one box per desktop of this monitor, each a shrunken
+      // copy of the monitor, in a grid. The column count that gives the
+      // largest boxes wins; the block and its last row are centred.
+      readonly property real deskLabelH: Math.round(30 * panel.uiScale)
+      function deskGrid(bandH) {
+        if (!root.allMode)
+          return [];
+        const desks = panel.desktops;
+        const n = desks.length;
+        if (n === 0)
+          return [];
+        const gap = Math.round(28 * panel.uiScale);
+        const W = panel.exposeAreaW, H = panel.exposeAreaH - bandH;
+        let best = null;
+        for (let cols = 1; cols <= n; cols++) {
+          const rows = Math.ceil(n / cols);
+          const cellW = (W - (cols - 1) * gap) / cols;
+          const cellH = (H - (rows - 1) * gap) / rows - panel.deskLabelH;
+          const s = Math.min(cellW / panel.monW, cellH / panel.monH);
+          if (!best || s > best.s)
+            best = { s: s, cols: cols, rows: rows };
+        }
+        const s = Math.max(0.01, best.s);
+        const bw = panel.monW * s, bh = panel.monH * s;
+        const blockH = best.rows * (bh + panel.deskLabelH) + (best.rows - 1) * gap;
+        const y0 = panel.exposeAreaY + (H - blockH) / 2;
+        const out = [];
+        for (let i = 0; i < n; i++) {
+          const r = Math.floor(i / best.cols), c = i % best.cols;
+          const inRow = Math.min(best.cols, n - r * best.cols);
+          const rowW = inRow * bw + (inRow - 1) * gap;
+          const x0 = panel.exposeAreaX + (W - rowW) / 2;
+          out.push({ x: Math.round(x0 + c * (bw + gap)), y: Math.round(y0 + r * (bh + panel.deskLabelH + gap)),
+                     w: bw, h: bh, s: s, desk: desks[i], wsId: desks[i].id });
+        }
+        return out;
+      }
+      readonly property var deskCells: root.allMode ? panel.deskGrid(panel.minimizedBandH(panel.windows)) : []
+
+      // All desktops: each window in its desktop's box where it really is;
+      // a box whose windows overlap is packed instead, so none hides another.
+      // Minimized windows get the same bottom band as App Exposé.
+      function gridLayout(wins) {
+        const out = new Array(wins.length);
+        const mini = [];
+        for (let i = 0; i < wins.length; i++)
+          if (panel.isMinimized(wins[i]))
+            mini.push(i);
+        const bandH = panel.minimizedBandH(wins);
+        const cells = panel.deskGrid(bandH);
+        for (let c = 0; c < cells.length; c++) {
+          const cell = cells[c];
+          const idx = [];
+          for (let i = 0; i < wins.length; i++)
+            if (wins[i].workspace && wins[i].workspace.id === cell.wsId)
+              idx.push(i);
+          if (!panel.overlaps(idx.map(i => wins[i]))) {
+            for (let k = 0; k < idx.length; k++) {
+              const ipc = wins[idx[k]].lastIpcObject;
+              const at = ipc && ipc.at ? ipc.at : [0, 0];
+              out[idx[k]] = { x: cell.x + (at[0] - panel.monX) * cell.s,
+                              y: cell.y + (at[1] - panel.monY) * cell.s,
+                              s: cell.s, minimized: false };
+            }
+          } else {
+            const placed = panel.packInto(wins, idx, cell.x, cell.y, cell.w, cell.h,
+                                          Math.round(12 * panel.uiScale), cell.s);
+            for (let k = 0; k < placed.length; k++)
+              out[idx[k]] = placed[k];
+          }
+        }
+        if (mini.length > 0) {
+          const gap = Math.round(28 * panel.uiScale);
           const row = panel.packInto(wins, mini, panel.exposeAreaX, panel.exposeAreaY + panel.exposeAreaH - bandH + gap,
                                      panel.exposeAreaW, bandH - gap, gap, 0.6);
           for (let i = 0; i < row.length; i++) {
@@ -3455,6 +3555,45 @@ Item {
           width: parent.width
           height: parent.height
 
+          // --- All desktops: one box per desktop, under the window copies ---
+          // Declared before exposeRepeater so it draws below it; same space
+          // as the windows' slots (screen-relative, this layer).
+          Repeater {
+            model: panel.deskCells
+            delegate: Item {
+              required property var modelData
+              readonly property bool current: !!panel.currentDesktop && modelData.wsId === panel.currentDesktop.id
+              opacity: Math.max(0, Math.min(1, (root.progress - 0.55) / 0.45))
+              Rectangle {
+                x: modelData.x
+                y: modelData.y
+                width: modelData.w
+                height: modelData.h
+                radius: root.decoRounding
+                color: Qt.rgba(0x05 / 255, 0x06 / 255, 0x0a / 255, 0.28)
+                border.width: parent.current ? 2 : 0
+                border.color: Color.accent
+              }
+              Text {
+                x: modelData.x
+                y: modelData.y + modelData.h
+                width: modelData.w
+                height: panel.deskLabelH
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                // A workspace name is configuration-supplied text, not markup.
+                textFormat: Text.PlainText
+                text: root.displayLabel(panel.deskLabel(modelData.desk, modelData.wsId))
+                font.family: root.fontFamily
+                font.pixelSize: panel.stripLabelSize
+                color: parent.current ? panel.overlayInk
+                                      : Util.alpha(panel.overlayInk, panel.secondaryInkAlpha)
+                style: Text.Outline
+                styleColor: Qt.rgba(0, 0, 0, 0.45)
+              }
+            }
+          }
+
           // --- exposé of the current desktop ----------------------------------
           Repeater {
             id: exposeRepeater
@@ -3959,7 +4098,7 @@ Item {
           // An empty desktop says so, rather than leaving a blank half-screen
           // that looks like something failed to load.
           Text {
-            visible: panel.currentCount === 0 && !root.desktopMode
+            visible: panel.currentCount === 0 && !root.desktopMode && !root.allMode
             opacity: Math.max(0, Math.min(1, (root.progress - 0.55) / 0.45))
             anchors.horizontalCenter: parent.horizontalCenter
             y: panel.exposeAreaY + panel.exposeAreaH * 0.42
