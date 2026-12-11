@@ -2305,7 +2305,15 @@ Item {
       readonly property real stripCollapsedH: Math.round(panel.stripLabelBand + panel.stripPad * 2)
       readonly property real stripH: panel.stripExpanded ? panel.stripFullH : panel.stripCollapsedH
       readonly property real stripPad: Math.round(12 * uiScale)
-      readonly property real stripGap: Math.round(22 * uiScale)
+      // Spread thumbnail copies may grow this far past their tile on each side
+      // (a share of the tile), so the gap leaves room for two neighbours.
+      readonly property real stripOverflow: 0.10
+      // Tile width before the gap is known (height-bound case): the upper
+      // bound of the real one, so the gap is never too small. Avoids a loop:
+      // stripTileH depends on stripGap.
+      readonly property real stripOverflowPx: Math.round(stripOverflow
+          * (stripFullH - stripLabelBand - stripPad * 2) * panel.width / panel.height)
+      readonly property real stripGap: Math.round(22 * uiScale) + 2 * stripOverflowPx
       readonly property int stripLabelSize: Math.max(9, Math.round(15 * uiScale))
       readonly property real stripLabelBand: Math.round(stripLabelSize * 1.9)
 
@@ -3111,14 +3119,15 @@ Item {
               // with two floating windows at the same place showed only one.
               // Spread them like the big view does; otherwise keep the real
               // arrangement. Entries match deskWindows by index. Spread
-              // windows may grow 10% past each edge of the tile, to be
-              // readable at this size.
+              // windows may grow past each edge of the tile by
+              // stripOverflow, to be readable at this size.
               readonly property var spread: panel.overlaps(deskCell.deskWindows)
                   ? panel.packInto(deskCell.deskWindows, deskCell.deskWindows.map((w, i) => i),
-                                   -panel.stripTileW * 0.10, -panel.stripTileH * 0.10,
-                                   panel.stripTileW * 1.20, panel.stripTileH * 1.20,
+                                   -panel.stripTileW * panel.stripOverflow, -panel.stripTileH * panel.stripOverflow,
+                                   panel.stripTileW * (1 + 2 * panel.stripOverflow),
+                                   panel.stripTileH * (1 + 2 * panel.stripOverflow),
                                    Math.max(2, Math.round(4 * panel.uiScale)),
-                                   (panel.stripTileW / panel.monW) * 1.20)
+                                   (panel.stripTileW / panel.monW) * (1 + 2 * panel.stripOverflow))
                   : null
               // Held during a reorder -- the tile keeps showing what it showed
               // until Hyprland has moved the windows to match it.
