@@ -2410,16 +2410,14 @@ Item {
       // and the label band too unless the previews are tall.
       readonly property real stripTileHMax:
           stripFullH - (root.stripTallPreviews ? 0 : stripLabelBand) - stripPad * 2
-      // Tile width before the gap is known (height-bound case): the upper
-      // bound of the real one, so the room is never too small. Avoids a loop:
-      // stripTileH depends on stripGap.
-      readonly property real stripOverflowPx: Math.round(stripOverflow
-          * stripTileHMax * panel.width / panel.height)
+      // The room a spread tile gets on each side: its share of the tile.
+      // Comes from the tile width, which no longer depends on it.
+      readonly property real stripOverflowPx: Math.round(stripOverflow * stripTileW)
       // The gap between two tiles; slotXs adds stripOverflowPx beside each
       // spread one.
       readonly property real stripGapBase: Math.round(22 * uiScale)
-      // Sizes the tiles for the worst case, every tile spread, so they keep
-      // their size when a desktop starts or stops spreading.
+      // The gap between two spread tiles: the worst case the sizing below
+      // makes room for.
       readonly property real stripGap: stripGapBase + 2 * stripOverflowPx
       readonly property int stripLabelSize: Math.max(9, Math.round(15 * uiScale))
       readonly property real stripLabelBand: Math.round(stripLabelSize * 1.9)
@@ -2430,10 +2428,16 @@ Item {
       // Off the held slots, so a reorder's burst of events cannot resize them.
       readonly property int deskCount: Math.max(1, panel.slotIds.length)
       // 86% of the width for the row, leaving the right edge to the "+".
-      readonly property real stripTileH: Math.min(
+      // Sized for the worst case, every tile spread, so the tiles keep their
+      // size when a desktop starts or stops spreading: n tiles of width W and
+      // between each pair the base gap plus 2 * stripOverflow * W. Solved for
+      // W, so the overflow shrinks with the tiles and never eats them.
+      readonly property real stripTileWFit: ((panel.width * 0.86) - (deskCount - 1) * stripGapBase)
+          / (deskCount + 2 * stripOverflow * (deskCount - 1))
+      readonly property real stripTileH: Math.max(1, Math.min(
           stripTileHMax,
-          ((panel.width * 0.86) - (deskCount - 1) * stripGap) / deskCount * (panel.height / panel.width))
-      readonly property real stripTileW: stripTileH * panel.width / panel.height
+          stripTileWFit * (panel.height / panel.width)))
+      readonly property real stripTileW: Math.max(1, stripTileH * panel.width / panel.height)
       // The "+" is half a thumbnail wide, at the right edge (macOS).
       readonly property real plusW: Math.round(panel.stripTileW * 0.5)
       readonly property real plusX: panel.width - panel.stripPad * 2 - panel.plusW
