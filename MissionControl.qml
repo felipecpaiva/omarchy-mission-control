@@ -154,6 +154,9 @@ Item {
   readonly property bool stripWindowClick: root.config.stripWindowClick === true
   // The pointer on a window in a preview outlines that window.
   readonly property bool stripWindowHover: root.config.stripWindowHover === true
+  // The desktop you are on gets the bright border; off, only its number
+  // marks it.
+  readonly property bool stripCurrentBorder: root.config.stripCurrentBorder !== false
   // Width of the big view's selection ring in px, 1 to 12. 0 here means
   // unset: the ring then keeps its screen-scaled default.
   readonly property int selectionWidth: {
@@ -3456,7 +3459,7 @@ Item {
                   color: Util.alpha(panel.overlayInk, 0)
                   border.width: Math.max(1, Math.round(2 * panel.uiScale))
                   border.color: deskCell.dropHover ? Color.accent
-                              : deskCell.isFocused ? Util.alpha(panel.overlayInk, 0.96)
+                              : deskCell.isFocused && root.stripCurrentBorder ? Util.alpha(panel.overlayInk, 0.96)
                               : (deskHover.hovered && !thumb.onWindow) || deskCell.held ? Util.alpha(panel.overlayInk, 0.55)
                               : Util.alpha(panel.overlayInk, 0.16)
                   Behavior on border.color {
