@@ -2305,9 +2305,12 @@ Item {
       readonly property real stripCollapsedH: Math.round(panel.stripLabelBand + panel.stripPad * 2)
       readonly property real stripH: panel.stripExpanded ? panel.stripFullH : panel.stripCollapsedH
       readonly property real stripPad: Math.round(12 * uiScale)
-      // Spread thumbnail copies may grow this far past their tile on each side
-      // (a share of the tile), so the gap leaves room for two neighbours.
+      // Spread thumbnail copies may grow this far past their tile to the left
+      // and right (a share of the tile), so the gap leaves room for two neighbours.
       readonly property real stripOverflow: 0.10
+      // Below the tile they may grow only half as far: the desktop's label
+      // sits there, and its digits begin about 0.6 of a label size down.
+      readonly property real stripOverflowBelow: stripOverflow / 2
       // Tile width before the gap is known (height-bound case): the upper
       // bound of the real one, so the gap is never too small. Avoids a loop:
       // stripTileH depends on stripGap.
@@ -3119,13 +3122,15 @@ Item {
               // with two floating windows at the same place showed only one.
               // Spread them like the big view does; otherwise keep the real
               // arrangement. Entries match deskWindows by index. Spread
-              // windows may grow past each edge of the tile by
-              // stripOverflow, to be readable at this size.
+              // windows may grow past the tile's sides by stripOverflow and
+              // past its bottom by stripOverflowBelow, to be readable at this
+              // size; never above it, as the strip sits at the screen's top
+              // edge.
               readonly property var spread: panel.overlaps(deskCell.deskWindows)
                   ? panel.packInto(deskCell.deskWindows, deskCell.deskWindows.map((w, i) => i),
-                                   -panel.stripTileW * panel.stripOverflow, -panel.stripTileH * panel.stripOverflow,
+                                   -panel.stripTileW * panel.stripOverflow, 0,
                                    panel.stripTileW * (1 + 2 * panel.stripOverflow),
-                                   panel.stripTileH * (1 + 2 * panel.stripOverflow),
+                                   panel.stripTileH * (1 + panel.stripOverflowBelow),
                                    Math.max(2, Math.round(4 * panel.uiScale)),
                                    (panel.stripTileW / panel.monW) * (1 + 2 * panel.stripOverflow))
                   : null
