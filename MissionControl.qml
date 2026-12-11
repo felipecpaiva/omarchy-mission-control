@@ -3314,14 +3314,18 @@ Item {
 
                 // The window copy under the pointer, if any. While there is
                 // one, it takes the hover outline and the desktop's border
-                // stays at rest: one thing lit at a time.
-                property Item hoverCopy: null
+                // stays at rest: one thing lit at a time. Only the front one
+                // under the pointer, so two overlapping copies never both
+                // light up.
+                readonly property Item hoverCopy: root.stripWindowHover && deskHover.hovered
+                    ? thumb.copyAt(deskHover.point.position) : null
                 readonly property bool onWindow: !!thumb.hoverCopy
 
-                // The window copy closest to the front under `p` (thumb
-                // coordinates), or null. Both copy layers fill the thumb, so
-                // their children share its coordinates; copies never overlap
-                // (overlapping ones are spread), so the order is only a guard.
+                // The front window copy under `p` (thumb coordinates), or null.
+                // Both copy layers fill the thumb, so their children share its
+                // coordinates. The copies are drawn in model order, back to
+                // front (deskWindowsLive), so the last one that holds `p` is
+                // the one on top.
                 function copyAt(p) {
                   const r = deskCell.spread ? spreadCopies : thumbCopies;
                   for (let i = r.count - 1; i >= 0; i--) {
@@ -3434,7 +3438,7 @@ Item {
                     // wallpaper behind it; the hover outline replaces it.
                     Rectangle {
                       anchors.fill: parent
-                      visible: !!copyView.spot && root.stripDepth && !copyHover.hovered
+                      visible: !!copyView.spot && root.stripDepth && thumb.hoverCopy !== copyView
                       radius: copyView.cornerRadius
                       color: "transparent"
                       border.width: 1
@@ -3446,33 +3450,13 @@ Item {
                       color: "transparent"
                       border.width: Math.max(1, Math.round(2 * panel.uiScale))
                       border.color: Util.alpha(panel.overlayInk, 0.9)
-                      opacity: copyHover.hovered ? 1 : 0
+                      opacity: thumb.hoverCopy === copyView ? 1 : 0
                       Behavior on opacity {
                         NumberAnimation {
                           duration: Motion.instant
                           easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.easeOut
                         }
                       }
-                    }
-
-                    HoverHandler {
-                      id: copyHover
-                      enabled: root.stripWindowHover
-                      onHoveredChanged: {
-                        if (hovered)
-                          thumb.hoverCopy = copyView;
-                        else if (thumb.hoverCopy === copyView)
-                          thumb.hoverCopy = null;
-                      }
-                    }
-                    Component.onDestruction: if (thumb.hoverCopy === copyView) thumb.hoverCopy = null
-
-                    // A tap on a window goes to that window, like one in the
-                    // big view. The tile's own TapHandler skips taps on a
-                    // copy, so a tap is one action, never two.
-                    TapHandler {
-                      enabled: root.stripWindowClick
-                      onTapped: root.focusWindow(String(copyView.modelData.address))
                     }
                   }
                 }
@@ -3646,15 +3630,35 @@ Item {
                   }
                 }
 
-                HoverHandler { id: deskHover }
-                // Switches the desktop and stays open, like the arrow and
-                // number keys (Henri: switching and closing at once felt wrong).
-                // Not on a window when a tap on one focuses it: that copy's
-                // TapHandler takes the tap.
-                TapHandler {
-                  onTapped: (eventPoint, button) => {
-                    if (deskCell.wsId >= 0 && !(root.stripWindowClick && thumb.copyAt(eventPoint.position)))
-                      panel.switchTo(deskCell.wsId);
+                // The tile's pointer area: the tile, and with a window
+                // setting on, the spread windows reaching past it too. One
+                // hover and one tap for all of it, so of two windows on top of
+                // each other only the front one ever acts. Below the "x" (z),
+                // which takes its own presses.
+                Item {
+                  anchors.fill: parent
+                  z: 2
+                  containmentMask: QtObject {
+                    function contains(point: point): bool {
+                      return (point.x >= 0 && point.x < thumb.width && point.y >= 0 && point.y < thumb.height)
+                          || ((root.stripWindowClick || root.stripWindowHover) && !!thumb.copyAt(point));
+                    }
+                  }
+
+                  HoverHandler { id: deskHover }
+                  // Switches the desktop and stays open, like the arrow and
+                  // number keys (Henri: switching and closing at once felt
+                  // wrong). On a window, with the window click setting, it
+                  // focuses that window instead.
+                  TapHandler {
+                    onTapped: (eventPoint, button) => {
+                      const p = eventPoint.position;
+                      const copy = root.stripWindowClick ? thumb.copyAt(p) : null;
+                      if (copy)
+                        root.focusWindow(String(copy.modelData.address));
+                      else if (deskCell.wsId >= 0 && p.x >= 0 && p.x < thumb.width && p.y >= 0 && p.y < thumb.height)
+                        panel.switchTo(deskCell.wsId);
+                    }
                   }
                 }
 
