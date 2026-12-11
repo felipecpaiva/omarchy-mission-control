@@ -4354,7 +4354,7 @@ Item {
           // ring on a light window left one hairline at the top). No fill and
           // no dim on the others: in the exposé the windows are the content,
           // and dimming five of six makes the whole view look switched off. A
-          // plain Rectangle with only a contrast hairline inside, so moving
+          // plain Rectangle with nothing inside, so moving
           // and resizing it lays out nothing else. Gone the instant a close
           // starts: left at the overview rect while the window grows back, it
           // was a ghost frame.
@@ -4411,16 +4411,6 @@ Item {
                 easing.type: Easing.BezierSpline
                 easing.bezierCurve: ring.wanted ? Motion.easeOut : Motion.easeIn
               }
-            }
-            // A dark hairline just outside, so a light ring still has an edge
-            // against a light wallpaper or a light neighbouring window.
-            Rectangle {
-              anchors.fill: parent
-              anchors.margins: -1
-              radius: ring.radius + 1
-              color: "transparent"
-              border.width: 1
-              border.color: Qt.rgba(0, 0, 0, 0.35)
             }
           }
 
