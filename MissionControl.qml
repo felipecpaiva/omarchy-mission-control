@@ -2334,8 +2334,8 @@ Item {
 
       // --- geometry ---------------------------------------------------------
       // Proportions taken off a real Mission Control screenshot: the Spaces
-      // strip is about a sixth of the screen, and the thumbnails in it about
-      // two thirds of the strip, leaving room for a label underneath.
+      // strip is about a sixth of the screen, and the thumbnails fill it but
+      // for a small padding; their labels sit just below it.
       readonly property real uiScale: panel.width / 1920
       // Unfolded (thumbnails) whenever the overview is up, folded to the
       // labels only while hidden, so nothing in it captures then. Its height
@@ -2353,13 +2353,13 @@ Item {
       // room on each side.
       readonly property real stripOverflow: 0.10
       // Below the tile they may grow only half as far: the desktop's label
-      // sits there, and its digits begin about 0.6 of a label size down.
+      // sits under that.
       readonly property real stripOverflowBelow: stripOverflow / 2
       // Tile width before the gap is known (height-bound case): the upper
       // bound of the real one, so the room is never too small. Avoids a loop:
       // stripTileH depends on stripGap.
       readonly property real stripOverflowPx: Math.round(stripOverflow
-          * (stripFullH - stripLabelBand - stripPad * 2) * panel.width / panel.height)
+          * (stripFullH - stripPad * 2) * panel.width / panel.height)
       // The gap between two tiles; slotXs adds stripOverflowPx beside each
       // spread one.
       readonly property real stripGapBase: Math.round(22 * uiScale)
@@ -2376,7 +2376,7 @@ Item {
       readonly property int deskCount: Math.max(1, panel.slotIds.length)
       // 86% of the width for the row, leaving the right edge to the "+".
       readonly property real stripTileH: Math.min(
-          stripFullH - stripLabelBand - stripPad * 2,
+          stripFullH - stripPad * 2,
           ((panel.width * 0.86) - (deskCount - 1) * stripGap) / deskCount * (panel.height / panel.width))
       readonly property real stripTileW: stripTileH * panel.width / panel.height
       // The "+" is half a thumbnail wide, at the right edge (macOS).
@@ -2997,9 +2997,8 @@ Item {
             color: Util.alpha(panel.overlayInk, panel.hairlineAlpha)
           }
 
-          // Top of the thumbnail row, centred in the unfolded strip.
-          readonly property real rowY:
-              Math.round((panel.stripFullH - panel.stripTileH - panel.stripLabelBand) / 2)
+          // Top of the thumbnail row: the tiles fill the unfolded strip.
+          readonly property real rowY: panel.stripPad
           // Where the labels sit while the strip is folded: on their own,
           // centred in the band.
           readonly property real foldedLabelY: Math.round((panel.stripCollapsedH - panel.stripLabelBand) / 2)
@@ -3019,8 +3018,11 @@ Item {
               readonly property bool marked: panel.displayOrder[slotLabel.index] === panel.focusedTile
               x: panel.slotXs[slotLabel.index] ?? 0
               // Folded: on their own in the band. Unfolding, they travel down
-              // under the thumbnails (text is moved, never scaled).
-              y: panel.stripExpanded ? strip.rowY + panel.stripTileH : strip.foldedLabelY
+              // under the band, below the room a spread tile's windows take
+              // past its bottom (text is moved, never scaled).
+              y: panel.stripExpanded
+                 ? strip.rowY + panel.stripTileH + Math.round(panel.stripTileH * panel.stripOverflowBelow)
+                 : strip.foldedLabelY
               Behavior on y {
                 enabled: panel.stripAnimates
                 NumberAnimation {
