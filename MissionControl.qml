@@ -1570,6 +1570,18 @@ Item {
             panel.transitDesk = -1;
             panel.transitFrom = -1;
           }
+          panel.probe((root.shown ? "open" : "hide") + " shown=" + root.shown + " settled=" + root.settled
+              + " fresh=" + panel.pointerFresh + " atOpen=" + panel.pointerAtOpen
+              + " probePoint=" + pointerProbe.point.scenePosition + " probeHovered=" + pointerProbe.hovered
+              + " altHeld=" + panel.altHeld);
+        }
+      }
+      // TEMP probe (MCPROBE): settled, logged on change only.
+      Connections {
+        target: root
+        function onSettledChanged() {
+          panel.probe("settled=" + root.settled + " fresh=" + panel.pointerFresh
+              + " probePoint=" + pointerProbe.point.scenePosition + " probeHovered=" + pointerProbe.hovered);
         }
       }
       // While hidden, refresh the kept frames so what shows for the first
@@ -2991,6 +3003,12 @@ Item {
       }
       // Option held: the "x" shows on every desktop thumbnail (macOS).
       property bool altHeld: false
+      // TEMP probe (MCPROBE): one line per change, never per frame.
+      function probe(msg) { console.info("MCPROBE " + msg) }
+      onAltHeldChanged: panel.probe("altHeld=" + panel.altHeld + " shown=" + root.shown
+          + " probePoint=" + panel.pointerScene)
+      onPointerFreshChanged: panel.probe("pointerFresh " + !panel.pointerFresh + " -> " + panel.pointerFresh
+          + " at=" + panel.pointerScene + " atOpen=" + panel.pointerAtOpen + " shown=" + root.shown)
 
       // A window being dragged (index into panel.windows, -1 for none) and
       // where it would land: a strip slot, -1 for the "+", -2 for nowhere.
@@ -3026,6 +3044,8 @@ Item {
       }
       HoverHandler {
         id: pointerProbe
+        onHoveredChanged: panel.probe("probeHovered=" + pointerProbe.hovered + " at=" + pointerProbe.point.scenePosition
+            + " shown=" + root.shown + " fresh=" + panel.pointerFresh)
         onPointChanged: if (root.shown && !panel.pointerFresh && pointerProbe.hovered
             && (pointerProbe.point.scenePosition.x !== panel.pointerAtOpen.x
                 || pointerProbe.point.scenePosition.y !== panel.pointerAtOpen.y))
@@ -3444,6 +3464,19 @@ Item {
                 readonly property Item hoverCopy: root.stripWindowHover && thumb.hovered
                     ? thumb.copyAt(deskHover.point.position) : null
                 readonly property bool onWindow: !!thumb.hoverCopy
+                // TEMP probe (MCPROBE): every input of the "x" and the copy outline.
+                function probeLog(what) {
+                  panel.probe("tile=" + deskCell.index + " ws=" + deskCell.wsId + " " + what
+                      + " | deskHover.hovered=" + deskHover.hovered + " deskPt=" + deskHover.point.scenePosition
+                      + " probePt=" + panel.pointerScene + " fresh=" + panel.pointerFresh
+                      + " thumb.hovered=" + thumb.hovered + " holds=" + thumb.holds(thumb.mapFromItem(null, panel.pointerScene))
+                      + " hoverCopy=" + (thumb.hoverCopy ? thumb.hoverCopy.toString() : "null")
+                      + " badge=" + closeBadge.wanted + " unfold=" + deskCell.unfold + " held=" + deskCell.held
+                      + " altHeld=" + panel.altHeld + " slots=" + panel.slotIds.length + " lua=" + Hyprland.usingLua
+                      + " shown=" + root.shown + " settled=" + root.settled)
+                }
+                onHoveredChanged: thumb.probeLog("thumb.hovered changed")
+                onHoverCopyChanged: thumb.probeLog("hoverCopy changed")
 
                 // The tile's pointer area (thumb coordinates): the tile, and
                 // with a window setting on, the spread windows reaching past it.
@@ -3762,6 +3795,7 @@ Item {
                   color: badgeArea.pressed ? "#c8c8cc" : badgeArea.containsMouse ? "#ffffff" : "#ececef"
                   border.width: 1
                   border.color: Qt.rgba(0, 0, 0, 0.25)
+                  onWantedChanged: thumb.probeLog("closeBadge.wanted changed")
                   opacity: closeBadge.wanted ? 1 : 0
                   visible: opacity > 0.001
                   // A small element: `fast` in, `instant` out.
@@ -3807,7 +3841,10 @@ Item {
                     }
                   }
 
-                  HoverHandler { id: deskHover }
+                  HoverHandler {
+                    id: deskHover
+                    onHoveredChanged: thumb.probeLog("deskHover.hovered changed")
+                  }
                   // Switches the desktop and stays open, like the arrow and
                   // number keys (Henri: switching and closing at once felt
                   // wrong). On a window, with the window click setting, it
