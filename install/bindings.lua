@@ -13,13 +13,11 @@ o.bind("F8", "Mission Control", hl.dsp.event("mission-control toggle"))
 o.bind("F9", "App Exposé", hl.dsp.event("mission-control toggle app"))
 o.bind("SHIFT + F8", "App Exposé", hl.dsp.event("mission-control toggle app"))
 o.bind("CTRL + F8", "Show Desktop", hl.dsp.event("mission-control toggle desktop"))
-o.bind("ALT + F8", "All windows", hl.dsp.event("mission-control toggle all"))
 
 -- The same for a laptop whose F8 is a media key.
 o.bind("XF86Display", "Mission Control", hl.dsp.event("mission-control toggle"))
 o.bind("SHIFT + XF86Display", "App Exposé", hl.dsp.event("mission-control toggle app"))
 o.bind("CTRL + XF86Display", "Show Desktop", hl.dsp.event("mission-control toggle desktop"))
-o.bind("ALT + XF86Display", "All windows", hl.dsp.event("mission-control toggle all"))
 
 -- The shell's IPC works as well, e.g. for a hot corner or a dock:
 --   omarchy-shell shell toggle henri.missioncontrol '{"mode":"app"}'

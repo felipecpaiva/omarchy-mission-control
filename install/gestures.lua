@@ -19,14 +19,10 @@
 -- Testing note: there is no ungesture in the Lua API, so `hyprctl reload`
 -- cannot remove a gesture registered earlier in the session. After editing,
 -- log out and back in.
---
--- To make swipe up open All windows instead of Mission Control, pass "all" as
--- the 4th argument of the start event:
---   start = function(e) mc_event("start", ..., e.time_ms, "all") end
 
-local function mc_event(phase, value, time_ms, mode)
-  hl.dispatch(hl.dsp.event(string.format("mission-control-gesture:%s:%s:%d%s",
-    phase, value, math.floor(time_ms or 0), mode and (":" .. mode) or "")))
+local function mc_event(phase, value, time_ms)
+  hl.dispatch(hl.dsp.event(string.format("mission-control-gesture:%s:%s:%d",
+    phase, value, math.floor(time_ms or 0))))
 end
 
 hl.gesture({

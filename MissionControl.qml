@@ -77,13 +77,9 @@ Item {
   //            on to the next app.
   // "desktop": Show Desktop -- every window slides out to the nearest screen
   //            edge, leaving a sliver, so the wallpaper is clear (CTRL+F8).
-  // "all":     All windows -- every window from every desktop of this
-  //            monitor, packed like App Exposé; no strip (bind it yourself,
-  //            e.g. ALT + F8).
   property string mode: "mission"
   readonly property bool missionMode: root.mode === "mission"
   readonly property bool appMode: root.mode === "app"
-  readonly property bool allMode: root.mode === "all"
   readonly property bool desktopMode: root.mode === "desktop"
   // App Exposé: the app id (Wayland class) being shown.
   property string appClass: ""
@@ -193,7 +189,7 @@ Item {
 
   function validMode(value) {
     const m = String(value || "");
-    return m === "app" || m === "desktop" || m === "all" ? m : "mission";
+    return m === "app" || m === "desktop" ? m : "mission";
   }
 
   // The app id of the focused window, for App Exposé; the most recently used
@@ -219,7 +215,6 @@ Item {
   //   {"mode":"app"}            App Exposé of the active app
   //   {"mode":"app","app":"…"}  App Exposé of that app id
   //   {"mode":"desktop"}        Show Desktop
-  //   {"mode":"all"}            All windows
   // Summoned again while up in another mode, the overview changes mode in
   // place: the windows glide to their new places instead of closing and
   // reopening.
@@ -954,10 +949,7 @@ Item {
 
   // --- touchpad swipe -------------------------------------------------------
   // Hyprland's gesture callbacks (input.lua) forward the raw finger motion as
-  // custom socket events:
-  // "mission-control-gesture:<phase>:<value>:<time_ms>[:<mode>]". The optional
-  // <mode> on the start names what an up swipe opens: "all" for All windows,
-  // anything else Mission Control.
+  // custom socket events: "mission-control-gesture:<phase>:<value>:<time_ms>".
   // Spawning a process per update would be far too slow for that; the event
   // socket is already open and costs nothing.
   //
@@ -992,7 +984,7 @@ Item {
         return;
       const data = String(event.data || "");
       // The keys, as Hyprland events straight from the binds (bindings.lua):
-      //   "mission-control toggle [mission|app|desktop|all]"   "mission-control hide"
+      //   "mission-control toggle [mission|app|desktop]"   "mission-control hide"
       // No process per key press, so F8 is on screen the frame it is pressed.
       if (data.startsWith("mission-control ") && data.length <= 64) {
         const words = data.slice("mission-control ".length).trim().split(/\s+/);
@@ -1012,11 +1004,8 @@ Item {
         return;
       if (sideways)
         root.handleSlide(parts[1], value, time);
-      else {
-        if (parts[1] === "start")
-          root.gestureUpMode = parts[4] === "all" ? "all" : "mission";
+      else
         root.handleGesture(parts[1], value, time);
-      }
     }
   }
 
@@ -1107,15 +1096,13 @@ Item {
 
   // A swipe that started with the overview hidden and has not moved yet.
   property bool gestureUndecided: false
-  // The mode an up swipe opens: the gesture event's optional 5th field.
-  property string gestureUpMode: "mission"
   function gestureMode(value) {
     root.gestureUndecided = false;
     if (value > 0) {
       root.mode = "app";
       root.appClass = root.activeAppClass();
     } else {
-      root.mode = root.gestureUpMode;
+      root.mode = "mission";
     }
   }
   // Windows have arrived. Expensive work (live capture of every other desktop)
@@ -2078,10 +2065,9 @@ Item {
             panel.windows = panel.windowsLive;
         }
       }
-      // App Exposé shows one app from every desktop, All windows every window
-      // from every desktop; the other modes the current desktop.
-      readonly property var windowsLive: root.allMode ? panel.appWindows("", true)
-                                         : root.appMode ? panel.appWindows(root.appClass)
+      // App Exposé shows one app from every desktop; the other modes the
+      // current desktop.
+      readonly property var windowsLive: root.appMode ? panel.appWindows(root.appClass)
                                          : root.desktopMode ? panel.windowsOf(panel.currentDesktop)
                                          : panel.pageWindows()
 
@@ -2159,9 +2145,9 @@ Item {
       // Every window of one app on this monitor, most recently used first,
       // wherever it is -- other desktops and the dock's special:minimized
       // workspace included (those go in the smaller row underneath).
-      function appWindows(cls, all) {
+      function appWindows(cls) {
         const out = [];
-        if (!cls && !all)
+        if (!cls)
           return out;
         const tls = Hyprland.toplevels.values || [];
         for (let i = 0; i < tls.length; i++) {
@@ -2169,7 +2155,7 @@ Item {
           const o = t.lastIpcObject;
           if (!t.wayland || !o || o.mapped === false || o.hidden === true)
             continue;
-          if (!all && String(o["class"] || "") !== cls)
+          if (String(o["class"] || "") !== cls)
             continue;
           if (panel.hyprMonitor && t.monitor && t.monitor.id !== panel.hyprMonitor.id)
             continue;
@@ -2424,7 +2410,7 @@ Item {
       // changes it (mode, strip, a window closing).
       readonly property var layout: {
         const wins = panel.windows;
-        if (root.appMode || root.allMode)
+        if (root.appMode)
           return panel.packLayout(wins);
         if (root.desktopMode)
           return panel.edgeLayout(wins);
