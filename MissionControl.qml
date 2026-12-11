@@ -3097,7 +3097,9 @@ Item {
               }
 
               y: strip.rowY + Motion.px(Motion.distanceMd) * (1 - deskCell.unfold) + deskCell.lift + deskCell.dragY
-              z: deskCell.held || deskCell.landing ? 2 : 0
+              // A spread tile's windows reach past its edges, into the gap
+              // and the neighbour: drawn above the neighbour, not under it.
+              z: deskCell.held || deskCell.landing ? 2 : deskCell.spread ? 1 : 0
               opacity: deskCell.unfold
               visible: deskCell.unfold > 0.001
 
@@ -3108,13 +3110,15 @@ Item {
               // Windows that overlap hide each other at this size: a desktop
               // with two floating windows at the same place showed only one.
               // Spread them like the big view does; otherwise keep the real
-              // arrangement. Entries match deskWindows by index.
+              // arrangement. Entries match deskWindows by index. Spread
+              // windows may grow 10% past each edge of the tile, to be
+              // readable at this size.
               readonly property var spread: panel.overlaps(deskCell.deskWindows)
                   ? panel.packInto(deskCell.deskWindows, deskCell.deskWindows.map((w, i) => i),
-                                   panel.stripTileW * 0.06, panel.stripTileH * 0.06,
-                                   panel.stripTileW * 0.88, panel.stripTileH * 0.88,
+                                   -panel.stripTileW * 0.10, -panel.stripTileH * 0.10,
+                                   panel.stripTileW * 1.20, panel.stripTileH * 1.20,
                                    Math.max(2, Math.round(4 * panel.uiScale)),
-                                   panel.stripTileW / panel.monW)
+                                   (panel.stripTileW / panel.monW) * 1.20)
                   : null
               // Held during a reorder -- the tile keeps showing what it showed
               // until Hyprland has moved the windows to match it.
@@ -3153,6 +3157,117 @@ Item {
                 width: panel.stripTileW
                 height: panel.stripTileH
 
+                // The window copy closest to the front under `p` (thumb
+                // coordinates), or null. Both copy layers fill the thumb, so
+                // their children share its coordinates; copies never overlap
+                // (overlapping ones are spread), so the order is only a guard.
+                function copyAt(p) {
+                  const r = deskCell.spread ? spreadCopies : thumbCopies;
+                  for (let i = r.count - 1; i >= 0; i--) {
+                    const c = r.itemAt(i);
+                    if (c && p.x >= c.x && p.x < c.x + c.width && p.y >= c.y && p.y < c.y + c.height)
+                      return c;
+                  }
+                  return null;
+                }
+
+                Component {
+                  id: thumbCopy
+
+                  ScreencopyView {
+                    id: copyView
+                    required property var modelData
+                    required property int index
+                    readonly property var ipc: modelData.lastIpcObject
+                    readonly property real k: panel.stripTileW / panel.monW
+
+                    // lastIpcObject goes undefined for a beat -- a toplevel
+                    // Hyprland has announced but not yet described, or one
+                    // being torn down while the model still holds it. The
+                    // model filter cannot prevent that: it runs once, and
+                    // these are live bindings that re-evaluate afterwards.
+                    // Unguarded they throw on `.at[0]` and flood the log at
+                    // shell startup, when every window is announced at once.
+                    readonly property var at: (ipc && ipc.at) ? ipc.at : [0, 0]
+                    readonly property var size: (ipc && ipc.size) ? ipc.size : [0, 0]
+
+                    readonly property var spot: deskCell.spread ? deskCell.spread[index] : null
+                    x: spot ? spot.x : (at[0] - panel.monX) * k
+                    y: spot ? spot.y : (at[1] - panel.monY) * k
+                    width: size[0] * (spot ? spot.s : k)
+                    height: size[1] * (spot ? spot.s : k)
+
+                    // No capture source at all while hidden. ScreencopyView
+                    // requests a frame from the compositor the moment it has
+                    // a source, regardless of `live`, so a bare
+                    // `captureSource` here means every screen change (or
+                    // shell start) fires one capture per window while the
+                    // overlay is not even visible. Null tears the context
+                    // down; `shown` flipping true creates it and captures.
+                    // Nor while the strip is folded: nothing of it shows,
+                    // and most opens never unfold it.
+                    captureSource: root.shown && panel.stripExpanded ? modelData.wayland : null
+                    // Live, but only while shown. This plugin stays
+                    // mounted, so an unconditional `live: true` would keep
+                    // pulling frames of every window on every workspace
+                    // forever, for a view nobody is looking at.
+                    //
+                    // A one-shot `live: false` + captureFrame() on open was
+                    // tried, to cut the cost of capturing every window on
+                    // every desktop. Reverted: the high CPU that motivated
+                    // it turned out to be an artifact of measuring while a
+                    // terminal was animating on the captured desktop, not a
+                    // standing cost -- and one-shot capture of an
+                    // *off-screen* toplevel is unverified, where live
+                    // capture of one is measured and works. Do not
+                    // reintroduce it without a window open on another
+                    // workspace to test against.
+                    // ...and not until the shrink has finished: every
+                    // frame of another desktop is a render Hyprland does
+                    // just for us, and doing that for all desktops while
+                    // the windows are moving is what dropped frames. The
+                    // source above still takes one frame straight away.
+                    live: root.shown && root.settled && panel.stripExpanded
+                    paintCursor: false
+
+                    // Spread copies live outside the tile's mask: each gets
+                    // its own rounded corners, the real window's radius at
+                    // this scale, and the tile's dim.
+                    layer.enabled: !!copyView.spot
+                    layer.smooth: true
+                    layer.effect: MultiEffect {
+                      maskEnabled: true
+                      maskSource: copyMask
+                      maskThresholdMin: 0.5
+                      maskSpreadAtMin: 1.0
+                    }
+                    Item {
+                      id: copyMask
+                      anchors.fill: parent
+                      layer.enabled: !!copyView.spot
+                      visible: false
+                      Rectangle {
+                        anchors.fill: parent
+                        radius: copyView.spot ? root.decoRounding * copyView.spot.s : 0
+                        color: "black"
+                      }
+                    }
+                    Rectangle {
+                      anchors.fill: parent
+                      visible: !!copyView.spot
+                      color: "#05060a"
+                      opacity: thumbDim.opacity
+                    }
+
+                    // A tap on a window goes to that window, like one in the
+                    // big view. The tile's own TapHandler skips taps on a
+                    // copy, so a tap is one action, never two.
+                    TapHandler {
+                      onTapped: root.focusWindow(String(copyView.modelData.address))
+                    }
+                  }
+                }
+
                 // Rounded corners the only way QtQuick offers for arbitrary
                 // content: render the tile to a texture and mask it with a
                 // rounded rectangle. `clip: true` would only ever cut a square.
@@ -3183,66 +3298,13 @@ Item {
                   }
 
                   Repeater {
-                    model: deskCell.deskWindows
-
-                    delegate: ScreencopyView {
-                      required property var modelData
-                      required property int index
-                      readonly property var ipc: modelData.lastIpcObject
-                      readonly property real k: panel.stripTileW / panel.monW
-
-                      // lastIpcObject goes undefined for a beat -- a toplevel
-                      // Hyprland has announced but not yet described, or one
-                      // being torn down while the model still holds it. The
-                      // model filter cannot prevent that: it runs once, and
-                      // these are live bindings that re-evaluate afterwards.
-                      // Unguarded they throw on `.at[0]` and flood the log at
-                      // shell startup, when every window is announced at once.
-                      readonly property var at: (ipc && ipc.at) ? ipc.at : [0, 0]
-                      readonly property var size: (ipc && ipc.size) ? ipc.size : [0, 0]
-
-                      readonly property var spot: deskCell.spread ? deskCell.spread[index] : null
-                      x: spot ? spot.x : (at[0] - panel.monX) * k
-                      y: spot ? spot.y : (at[1] - panel.monY) * k
-                      width: size[0] * (spot ? spot.s : k)
-                      height: size[1] * (spot ? spot.s : k)
-
-                      // No capture source at all while hidden. ScreencopyView
-                      // requests a frame from the compositor the moment it has
-                      // a source, regardless of `live`, so a bare
-                      // `captureSource` here means every screen change (or
-                      // shell start) fires one capture per window while the
-                      // overlay is not even visible. Null tears the context
-                      // down; `shown` flipping true creates it and captures.
-                      // Nor while the strip is folded: nothing of it shows,
-                      // and most opens never unfold it.
-                      captureSource: root.shown && panel.stripExpanded ? modelData.wayland : null
-                      // Live, but only while shown. This plugin stays
-                      // mounted, so an unconditional `live: true` would keep
-                      // pulling frames of every window on every workspace
-                      // forever, for a view nobody is looking at.
-                      //
-                      // A one-shot `live: false` + captureFrame() on open was
-                      // tried, to cut the cost of capturing every window on
-                      // every desktop. Reverted: the high CPU that motivated
-                      // it turned out to be an artifact of measuring while a
-                      // terminal was animating on the captured desktop, not a
-                      // standing cost -- and one-shot capture of an
-                      // *off-screen* toplevel is unverified, where live
-                      // capture of one is measured and works. Do not
-                      // reintroduce it without a window open on another
-                      // workspace to test against.
-                      // ...and not until the shrink has finished: every
-                      // frame of another desktop is a render Hyprland does
-                      // just for us, and doing that for all desktops while
-                      // the windows are moving is what dropped frames. The
-                      // source above still takes one frame straight away.
-                      live: root.shown && root.settled && panel.stripExpanded
-                      paintCursor: false
-                    }
+                    id: thumbCopies
+                    model: deskCell.spread ? [] : deskCell.deskWindows
+                    delegate: thumbCopy
                   }
 
                   Rectangle {
+                    id: thumbDim
                     anchors.fill: parent
                     color: "#05060a"
                     opacity: deskCell.isFocused ? 0.0 : (deskHover.hovered || deskCell.held || deskCell.dropHover ? 0.10 : 0.28)
@@ -3252,6 +3314,18 @@ Item {
                         easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.easeOut
                       }
                     }
+                  }
+                }
+
+                // Spread windows may reach past the tile, so they sit above
+                // the masked layer instead of in it.
+                Item {
+                  anchors.fill: parent
+
+                  Repeater {
+                    id: spreadCopies
+                    model: deskCell.spread ? deskCell.deskWindows : []
+                    delegate: thumbCopy
                   }
                 }
 
@@ -3338,7 +3412,13 @@ Item {
                 HoverHandler { id: deskHover }
                 // Switches the desktop and stays open, like the arrow and
                 // number keys (Henri: switching and closing at once felt wrong).
-                TapHandler { onTapped: if (deskCell.wsId >= 0) panel.switchTo(deskCell.wsId) }
+                // Not on a window: that copy's TapHandler takes the tap.
+                TapHandler {
+                  onTapped: (eventPoint, button) => {
+                    if (deskCell.wsId >= 0 && !thumb.copyAt(eventPoint.position))
+                      panel.switchTo(deskCell.wsId);
+                  }
+                }
 
                 // Positions are read off the scene, not the handler's own
                 // translation: the tile moves under the pointer, and a
