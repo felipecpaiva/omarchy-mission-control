@@ -149,7 +149,7 @@ also while the overview is open. With every extra on and a thicker ring:
 | `stripTallPreviews` | `false` | Previews use the full strip height; the numbers move below the previews |
 | `stripWindowClick` | `false` | Clicking a window in a preview focuses that window instead of switching desktop |
 | `stripWindowHover` | `false` | The pointer on a window in a preview outlines that window in the selection colour, like the selection ring, and the preview's own border stays at rest |
-| `selectionWidth` | about 3 px, scaled to the screen | Width of the ring around the selected window in the big view and of the window outline in a preview, in px; 1 to 12, rounded |
+| `selectionWidth` | about 3 px, scaled to the screen | Width of the ring around the selected window in the big view only (the window outline in a preview stays thin), in px; 1 to 12, rounded |
 | `selectionColor` | `"accent"` | Colour of the ring around the selected window in the big view and of the window outline in a preview: `"accent"` is the theme accent, or any colour such as `"#ffffff"`, `"white"` or `"#ccffffff"`; an invalid value keeps the accent |
 
 ## Requirements

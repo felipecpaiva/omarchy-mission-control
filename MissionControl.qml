@@ -3530,7 +3530,7 @@ Item {
                       anchors.fill: parent
                       radius: copyView.cornerRadius
                       color: "transparent"
-                      border.width: panel.selectionRingWidth
+                      border.width: Math.max(1, Math.round(2 * panel.uiScale))
                       border.color: panel.selectionRingColor
                       opacity: thumb.hoverCopy === copyView ? 1 : 0
                       Behavior on opacity {
