@@ -2957,6 +2957,21 @@ Item {
             color: Util.alpha(panel.overlayInk, panel.hairlineAlpha)
           }
 
+          // The pointer anywhere on the strip, labels included: tall previews
+          // put the labels below the band, so the margin reaches down to their
+          // bottom (above and to the sides it lies off-screen). On the strip
+          // itself, not on a child: a hovered preview stops the hover from
+          // reaching items beside it, only its ancestors still get it. While
+          // it is hovered the big view's ring steps aside, so the only
+          // highlight is the one under the pointer.
+          HoverHandler {
+            id: stripHover
+            margin: panel.stripExpanded && root.stripTallPreviews
+                ? Math.max(0, strip.rowY + panel.stripTileH + Math.round(panel.stripTileH * panel.stripOverflowBelow)
+                  + panel.stripLabelBand - strip.height)
+                : 0
+          }
+
           // Top of the thumbnail row: tall, the tiles start at the padding
           // and use up to the strip's full height; otherwise centred in it
           // above the labels.
@@ -4126,6 +4141,7 @@ Item {
             id: ring
             readonly property bool wanted: root.settled && root.showSelection && !root.desktopMode
                 && panel.selected >= 0 && panel.selected < panel.windows.length
+                && !(root.shown && stripHover.hovered && panel.dragWindow < 0)
             // Glides only on a change of selection: while the selected window
             // itself moves (a drag, Quick Look, the layout settling) the ring
             // sticks to it.

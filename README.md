@@ -117,6 +117,11 @@ slide aside to make room. The numbers stay in place and the windows move, so
 `SUPER`+`n` follows the new order, and you stay on the desktop you were on.
 Needs the Lua config (all moves go to Hyprland as one Lua call).
 
+While the pointer is on the strip, the ring around the selected window in the
+big view hides, so the only highlight is the one under the pointer. The
+selection stays: the keys still act on it, and the ring comes back on the
+window under the pointer once it returns to the big view.
+
 ## Settings
 
 The Spaces strip previews have a few optional extras, all off by default, and
