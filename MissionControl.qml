@@ -1861,9 +1861,52 @@ Item {
         return panel.isExtra(id) ? panel.placeholderDesk(id) : null;
       }
 
-      readonly property real stripPitch: panel.stripTileW + panel.stripGap
-      readonly property real stripRowX:
-          Math.round((panel.width - panel.slotIds.length * panel.stripPitch + panel.stripGap) / 2)
+      // Which tiles (by tile index) show their windows spread, so they reach
+      // past their edges. Each deskCell reports its own.
+      property var spreadTiles: []
+      function setTileSpread(tile, on) {
+        if (!!panel.spreadTiles[tile] === on)
+          return;
+        const a = panel.spreadTiles.slice();
+        a[tile] = on;
+        panel.spreadTiles = a;
+      }
+      // Room a slot takes on each side beyond the base gap: only a spread
+      // tile's windows reach into it.
+      function slotExtra(s) {
+        return panel.spreadTiles[panel.displayOrder[s]] ? panel.stripOverflowPx : 0;
+      }
+      // Left x of each slot's tile, the whole row centred.
+      readonly property var slotXs: {
+        const n = panel.slotIds.length;
+        const e = [];
+        let total = n * panel.stripTileW + Math.max(0, n - 1) * panel.stripGapBase;
+        for (let s = 0; s < n; s++) {
+          e.push(panel.slotExtra(s));
+          total += 2 * e[s];
+        }
+        const xs = [];
+        let x = Math.round((panel.width - total) / 2) + (n > 0 ? e[0] : 0);
+        for (let s = 0; s < n; s++) {
+          xs.push(x);
+          if (s + 1 < n)
+            x += panel.stripTileW + e[s] + panel.stripGapBase + e[s + 1];
+        }
+        return xs;
+      }
+      // The slot whose span (its tile, its extra room, half a base gap each
+      // side) holds x: -1 left of the row, slotIds.length right of it.
+      function slotAtX(x) {
+        const xs = panel.slotXs;
+        const n = xs.length;
+        const half = panel.stripGapBase / 2;
+        if (n === 0 || x < xs[0] - panel.slotExtra(0) - half)
+          return -1;
+        for (let s = 0; s < n; s++)
+          if (x < xs[s] + panel.stripTileW + panel.slotExtra(s) + half)
+            return s;
+        return n;
+      }
 
       // The tile being dragged and the slot it would land in.
       property int dragTile: -1
@@ -2306,17 +2349,23 @@ Item {
       readonly property real stripH: panel.stripExpanded ? panel.stripFullH : panel.stripCollapsedH
       readonly property real stripPad: Math.round(12 * uiScale)
       // Spread thumbnail copies may grow this far past their tile to the left
-      // and right (a share of the tile), so the gap leaves room for two neighbours.
+      // and right (a share of the tile); a spread tile gets that much extra
+      // room on each side.
       readonly property real stripOverflow: 0.10
       // Below the tile they may grow only half as far: the desktop's label
       // sits there, and its digits begin about 0.6 of a label size down.
       readonly property real stripOverflowBelow: stripOverflow / 2
       // Tile width before the gap is known (height-bound case): the upper
-      // bound of the real one, so the gap is never too small. Avoids a loop:
+      // bound of the real one, so the room is never too small. Avoids a loop:
       // stripTileH depends on stripGap.
       readonly property real stripOverflowPx: Math.round(stripOverflow
           * (stripFullH - stripLabelBand - stripPad * 2) * panel.width / panel.height)
-      readonly property real stripGap: Math.round(22 * uiScale) + 2 * stripOverflowPx
+      // The gap between two tiles; slotXs adds stripOverflowPx beside each
+      // spread one.
+      readonly property real stripGapBase: Math.round(22 * uiScale)
+      // Sizes the tiles for the worst case, every tile spread, so they keep
+      // their size when a desktop starts or stops spreading.
+      readonly property real stripGap: stripGapBase + 2 * stripOverflowPx
       readonly property int stripLabelSize: Math.max(9, Math.round(15 * uiScale))
       readonly property real stripLabelBand: Math.round(stripLabelSize * 1.9)
 
@@ -2773,7 +2822,7 @@ Item {
           return -2;
         if (panel.plusVisible && x >= panel.plusX - panel.stripGap / 2)
           return -1;
-        const slot = Math.floor((x - panel.stripRowX + panel.stripGap / 2) / panel.stripPitch);
+        const slot = panel.slotAtX(x);
         if (slot < 0 || slot >= panel.slotIds.length)
           return -2;
         // Its own desktop is not a destination.
@@ -2968,7 +3017,7 @@ Item {
               readonly property int wsId: panel.slotIds[slotLabel.index] ?? -1
               readonly property var desk: panel.deskById(slotLabel.wsId)
               readonly property bool marked: panel.displayOrder[slotLabel.index] === panel.focusedTile
-              x: panel.stripRowX + slotLabel.index * panel.stripPitch
+              x: panel.slotXs[slotLabel.index] ?? 0
               // Folded: on their own in the band. Unfolding, they travel down
               // under the thumbnails (text is moved, never scaled).
               y: panel.stripExpanded ? strip.rowY + panel.stripTileH : strip.foldedLabelY
@@ -3036,7 +3085,7 @@ Item {
               property real dragOriginY: 0
               property real dragDX: 0
               property real dragDY: 0
-              readonly property real slotX: panel.stripRowX + Math.max(0, deskCell.shownSlot) * panel.stripPitch
+              readonly property real slotX: panel.slotXs[Math.max(0, deskCell.shownSlot)] ?? 0
               // Vertical offset while held, and on the way home.
               property real dragY: 0
 
@@ -3137,10 +3186,13 @@ Item {
               // Held during a reorder -- the tile keeps showing what it showed
               // until Hyprland has moved the windows to match it.
               onDeskWindowsLiveChanged: if (!panel.reorderPending && !root.sameList(deskCell.deskWindows, deskCell.deskWindowsLive)) deskCell.deskWindows = deskCell.deskWindowsLive
+              onSpreadChanged: panel.setTileSpread(deskCell.index, deskCell.spread !== null)
               Component.onCompleted: {
-                deskCell.x = deskCell.slotX;
                 deskCell.deskWindows = deskCell.deskWindowsLive;
+                panel.setTileSpread(deskCell.index, deskCell.spread !== null);
+                deskCell.x = deskCell.slotX;
               }
+              Component.onDestruction: panel.setTileSpread(deskCell.index, false)
               Connections {
                 target: panel
                 // Same windows, maybe in a new stacking order: keep the array,
@@ -3551,7 +3603,7 @@ Item {
                     deskCell.dragDY = centroid.scenePosition.y - deskCell.dragOriginY;
                     // The slot under the tile's centre.
                     const centre = deskCell.dragHomeX + deskCell.dragDX + panel.stripTileW / 2;
-                    const slot = Math.floor((centre - panel.stripRowX + panel.stripGap / 2) / panel.stripPitch);
+                    const slot = panel.slotAtX(centre);
                     panel.dragSlot = Math.max(0, Math.min(panel.slotIds.length - 1, slot));
                   }
                 }
