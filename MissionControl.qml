@@ -2779,6 +2779,9 @@ Item {
       // screen, not the font).
       readonly property real thumbRadius: Style.space(8 * panel.uiScale)
       readonly property real ringRadius: Style.space(10 * panel.uiScale)
+      // Width of the selection ring, shared by the window outline in a
+      // preview so both read as "this window gets picked".
+      readonly property int selectionRingWidth: root.selectionWidth > 0 ? root.selectionWidth : Math.max(2, Math.round(3 * panel.uiScale))
       readonly property real hairlineAlpha: 0.10
       readonly property real secondaryInkAlpha: 0.65
 
@@ -3511,8 +3514,8 @@ Item {
                       anchors.fill: parent
                       radius: copyView.cornerRadius
                       color: "transparent"
-                      border.width: Math.max(1, Math.round(2 * panel.uiScale))
-                      border.color: Util.alpha(panel.overlayInk, 0.9)
+                      border.width: panel.selectionRingWidth
+                      border.color: Color.accent
                       opacity: thumb.hoverCopy === copyView ? 1 : 0
                       Behavior on opacity {
                         NumberAnimation {
@@ -4361,7 +4364,7 @@ Item {
             transform: Translate { y: -Motion.px(Motion.hoverLift) }
             radius: panel.ringRadius
             color: "transparent"
-            border.width: root.selectionWidth > 0 ? root.selectionWidth : Math.max(2, Math.round(3 * panel.uiScale))
+            border.width: panel.selectionRingWidth
             border.color: Color.accent
             opacity: ring.wanted ? 1 : 0
             visible: opacity > 0.001
