@@ -2782,14 +2782,22 @@ Item {
       // Width of the selection ring, shared by the window outline in a
       // preview so both read as "this window gets picked".
       readonly property int selectionRingWidth: root.selectionWidth > 0 ? root.selectionWidth : Math.max(2, Math.round(3 * panel.uiScale))
-      // Colour of both: the theme accent unless selectionColor names another
-      // colour ("#ffffff", "white", "#ccffffff"); "accent", a missing or an
-      // invalid value keep the accent.
+      // Colour of both, a theme role resolved live so a theme switch repaints
+      // it: "accent" (the default), "foreground", or any other role the
+      // shell's Color knows ("muted", "urgent", "background", ...). A literal
+      // colour ("#ffffff", "white", "#ccffffff") is an explicit override; a
+      // missing or an invalid value keeps the accent.
       readonly property color selectionRingColor: {
         const v = root.config.selectionColor;
-        if (typeof v === "string" && v !== "accent") {
+        const s = typeof v === "string" ? v.trim() : "";
+        if (s.length > 0 && s.charAt(0) !== "#") {
+          const role = Color.flatColor(s, null);
+          if (role !== null)
+            return role;
+        }
+        if (s.length > 0) {
           try {
-            const c = Qt.color(v);
+            const c = Qt.color(s);
             if (c.valid)
               return c;
           } catch (e) {
@@ -2810,6 +2818,8 @@ Item {
       property real selY: 0
       property real selW: 0
       property real selH: 0
+      // ...and its scale, which the window's own lift is drawn at.
+      property real selS: 1
       // An arrow key auto-repeating: the ring follows without a glide.
       property bool keyRepeat: false
 
@@ -4091,6 +4101,7 @@ Item {
               Binding { target: panel; property: "selY"; value: win.fy; when: win.isSelected; restoreMode: Binding.RestoreNone }
               Binding { target: panel; property: "selW"; value: win.fw; when: win.isSelected; restoreMode: Binding.RestoreNone }
               Binding { target: panel; property: "selH"; value: win.fh; when: win.isSelected; restoreMode: Binding.RestoreNone }
+              Binding { target: panel; property: "selS"; value: win.fs; when: win.isSelected; restoreMode: Binding.RestoreNone }
 
               // The window itself. Its size never changes -- it stays at the real
               // size and is moved and scaled with a transform. Animating
@@ -4334,15 +4345,19 @@ Item {
             }
           }
 
-          // Selection is one ring in the accent colour (macOS: a blue frame
+          // Selection is one ring in the selection colour (macOS: a blue frame
           // under the pointer) that glides from window to window -- `fast`
           // ease-in-out, or without a glide while an arrow key auto-repeats --
-          // plus the nudge on the window itself. No fill and no dim on the
-          // others: in the exposé the windows are the content, and dimming
-          // five of six makes the whole view look switched off. A plain
-          // Rectangle with nothing inside, so moving and resizing it lays out
-          // nothing else. Gone the instant a close starts: left at the
-          // overview rect while the window grows back, it was a ghost frame.
+          // plus the nudge on the window itself. It frames the window from
+          // outside, above the windows: drawn inward it lay on the window's
+          // own edge and vanished into any window of a similar colour (a white
+          // ring on a light window left one hairline at the top). No fill and
+          // no dim on the others: in the exposé the windows are the content,
+          // and dimming five of six makes the whole view look switched off. A
+          // plain Rectangle with only a contrast hairline inside, so moving
+          // and resizing it lays out nothing else. Gone the instant a close
+          // starts: left at the overview rect while the window grows back, it
+          // was a ghost frame.
           Rectangle {
             id: ring
             readonly property bool wanted: root.settled && root.showSelection && !root.desktopMode
@@ -4355,10 +4370,14 @@ Item {
               target: panel
               function onSelectedChanged() { ring.glide = ring.wanted && panel.dragWindow < 0 }
             }
-            x: panel.selX
-            y: panel.selY
-            width: panel.selW
-            height: panel.selH
+            // Above the resting windows (z 0), below a held or peeking one (z 2).
+            z: 1
+            // Outside the window rect: the border is drawn inward, so the ring
+            // grows by its width on every side.
+            x: panel.selX - border.width
+            y: panel.selY - border.width
+            width: panel.selW + 2 * border.width
+            height: panel.selH + 2 * border.width
             Behavior on x {
               enabled: ring.glide
               NumberAnimation { duration: panel.keyRepeat ? Motion.instant : Motion.travel(Motion.fast); easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.easeInOut; onRunningChanged: if (!running) ring.glide = false }
@@ -4375,10 +4394,12 @@ Item {
               enabled: ring.glide
               NumberAnimation { duration: panel.keyRepeat ? Motion.instant : Motion.travel(Motion.fast); easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.easeInOut }
             }
-            // The same nudge as the window under it.
+            // The same nudge as the window under it, about the same centre. The
+            // window's lift is drawn inside its own scale, so it is that much
+            // shorter on screen.
             scale: Motion.sc(Motion.scaleHover)
-            transform: Translate { y: -Motion.px(Motion.hoverLift) }
-            radius: panel.ringRadius
+            transform: Translate { y: -Motion.px(Motion.hoverLift) * panel.selS }
+            radius: panel.ringRadius + border.width
             color: "transparent"
             border.width: panel.selectionRingWidth
             border.color: panel.selectionRingColor
@@ -4390,6 +4411,16 @@ Item {
                 easing.type: Easing.BezierSpline
                 easing.bezierCurve: ring.wanted ? Motion.easeOut : Motion.easeIn
               }
+            }
+            // A dark hairline just outside, so a light ring still has an edge
+            // against a light wallpaper or a light neighbouring window.
+            Rectangle {
+              anchors.fill: parent
+              anchors.margins: -1
+              radius: ring.radius + 1
+              color: "transparent"
+              border.width: 1
+              border.color: Qt.rgba(0, 0, 0, 0.35)
             }
           }
 
