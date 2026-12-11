@@ -2782,6 +2782,22 @@ Item {
       // Width of the selection ring, shared by the window outline in a
       // preview so both read as "this window gets picked".
       readonly property int selectionRingWidth: root.selectionWidth > 0 ? root.selectionWidth : Math.max(2, Math.round(3 * panel.uiScale))
+      // Colour of both: the theme accent unless selectionColor names another
+      // colour ("#ffffff", "white", "#ccffffff"); "accent", a missing or an
+      // invalid value keep the accent.
+      readonly property color selectionRingColor: {
+        const v = root.config.selectionColor;
+        if (typeof v === "string" && v !== "accent") {
+          try {
+            const c = Qt.color(v);
+            if (c.valid)
+              return c;
+          } catch (e) {
+            // Not a colour: the accent.
+          }
+        }
+        return Color.accent;
+      }
       readonly property real hairlineAlpha: 0.10
       readonly property real secondaryInkAlpha: 0.65
 
@@ -3515,7 +3531,7 @@ Item {
                       radius: copyView.cornerRadius
                       color: "transparent"
                       border.width: panel.selectionRingWidth
-                      border.color: Color.accent
+                      border.color: panel.selectionRingColor
                       opacity: thumb.hoverCopy === copyView ? 1 : 0
                       Behavior on opacity {
                         NumberAnimation {
@@ -4365,7 +4381,7 @@ Item {
             radius: panel.ringRadius
             color: "transparent"
             border.width: panel.selectionRingWidth
-            border.color: Color.accent
+            border.color: panel.selectionRingColor
             opacity: ring.wanted ? 1 : 0
             visible: opacity > 0.001
             Behavior on opacity {
