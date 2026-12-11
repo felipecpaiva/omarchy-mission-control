@@ -119,10 +119,11 @@ Needs the Lua config (all moves go to Hyprland as one Lua call).
 
 ## Settings
 
-The Spaces strip previews have a few optional extras, all off by default. They
-live in the plugin's own entry in `~/.config/omarchy/shell.json`, the object in
-`plugins` whose `id` is `henri.missioncontrol`. The plugin only reads that file;
-changes apply live, also while the overview is open. With every extra on:
+The Spaces strip previews have a few optional extras, all off by default, and
+the selection ring's width can be set. They live in the plugin's own entry in
+`~/.config/omarchy/shell.json`, the object in `plugins` whose `id` is
+`henri.missioncontrol`. The plugin only reads that file; changes apply live,
+also while the overview is open. With every extra on and a thicker ring:
 
 ```json
 {
@@ -132,7 +133,8 @@ changes apply live, also while the overview is open. With every extra on:
   "stripDepth": true,
   "stripTallPreviews": true,
   "stripWindowClick": true,
-  "stripWindowHover": true
+  "stripWindowHover": true,
+  "selectionWidth": 6
 }
 ```
 
@@ -144,6 +146,7 @@ changes apply live, also while the overview is open. With every extra on:
 | `stripTallPreviews` | `false` | Previews fill the strip; the desktop numbers sit below it |
 | `stripWindowClick` | `false` | Clicking a window in a preview focuses that window instead of switching desktop |
 | `stripWindowHover` | `false` | The pointer on a window in a preview outlines that window, and the preview's own border stays at rest |
+| `selectionWidth` | about 3 px, scaled to the screen | Width of the ring around the selected window in the big view, in px; 1 to 12, rounded |
 
 ## Requirements
 

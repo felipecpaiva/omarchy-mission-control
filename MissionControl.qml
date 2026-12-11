@@ -231,6 +231,12 @@ Item {
   readonly property bool stripWindowClick: root.config.stripWindowClick === true
   // The pointer on a window in a preview outlines that window.
   readonly property bool stripWindowHover: root.config.stripWindowHover === true
+  // Width of the big view's selection ring in px, 1 to 12. 0 here means
+  // unset: the ring then keeps its screen-scaled default.
+  readonly property int selectionWidth: {
+    const v = root.config.selectionWidth;
+    return typeof v === "number" && isFinite(v) ? Math.max(1, Math.min(12, Math.round(v))) : 0;
+  }
 
   function validMode(value) {
     const m = String(value || "");
@@ -4227,7 +4233,7 @@ Item {
             transform: Translate { y: -Motion.px(Motion.hoverLift) }
             radius: panel.ringRadius
             color: "transparent"
-            border.width: Math.max(2, Math.round(3 * panel.uiScale))
+            border.width: root.selectionWidth > 0 ? root.selectionWidth : Math.max(2, Math.round(3 * panel.uiScale))
             border.color: Color.accent
             opacity: ring.wanted ? 1 : 0
             visible: opacity > 0.001
