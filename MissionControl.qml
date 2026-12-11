@@ -1540,6 +1540,7 @@ Item {
             panel.finishReorder();
             panel.dragTile = -1;
             panel.dragSlot = -1;
+            panel.dragBounds = null;
             panel.resetTileOrder();
             // Folded while hidden: nothing in it captures then.
             panel.stripExpanded = false;
@@ -1945,16 +1946,26 @@ Item {
         }
         return xs;
       }
-      // The slot whose span (its tile, its extra room, half a base gap each
-      // side) holds x: -1 left of the row, slotIds.length right of it.
-      function slotAtX(x) {
+      // The slots' spans as they stand: each slot's left x and extra room,
+      // for slotAtX().
+      function slotBounds() {
         const xs = panel.slotXs;
+        return {
+          xs: xs,
+          extras: xs.map((x, s) => panel.slotExtra(s)),
+          w: panel.stripTileW,
+          half: panel.stripGapBase / 2
+        };
+      }
+      // The slot whose span in `b` (its tile, its extra room, half a base gap
+      // each side) holds x: -1 left of the row, the slot count right of it.
+      function slotAtX(x, b) {
+        const xs = b.xs;
         const n = xs.length;
-        const half = panel.stripGapBase / 2;
-        if (n === 0 || x < xs[0] - panel.slotExtra(0) - half)
+        if (n === 0 || x < xs[0] - b.extras[0] - b.half)
           return -1;
         for (let s = 0; s < n; s++)
-          if (x < xs[s] + panel.stripTileW + panel.slotExtra(s) + half)
+          if (x < xs[s] + b.w + b.extras[s] + b.half)
             return s;
         return n;
       }
@@ -1962,6 +1973,11 @@ Item {
       // The tile being dragged and the slot it would land in.
       property int dragTile: -1
       property int dragSlot: -1
+      // The slot spans when the tile drag began. The drag reads these, not
+      // the live ones: a spread neighbour moving out of the way would move
+      // the boundary under the pointer, and the destination would flip back
+      // and forth.
+      property var dragBounds: null
 
       // tileOrder with the dragged tile moved to where it hovers.
       readonly property var displayOrder: {
@@ -1998,6 +2014,7 @@ Item {
           panel.commitReorder(from, to, order);
         panel.dragTile = -1;
         panel.dragSlot = -1;
+        panel.dragBounds = null;
       }
 
       function commitReorder(from, to, order) {
@@ -2881,7 +2898,7 @@ Item {
           return -2;
         if (panel.plusVisible && x >= panel.plusX - panel.stripGap / 2)
           return -1;
-        const slot = panel.slotAtX(x);
+        const slot = panel.slotAtX(x, panel.slotBounds());
         if (slot < 0 || slot >= panel.slotIds.length)
           return -2;
         // Its own desktop is not a destination.
@@ -3657,6 +3674,7 @@ Item {
                       deskCell.dragDX = 0;
                       deskCell.dragDY = 0;
                       deskCell.dragY = 0;
+                      panel.dragBounds = panel.slotBounds();
                       panel.dragTile = deskCell.index;
                       panel.dragSlot = deskCell.homeSlot;
                     } else {
@@ -3673,7 +3691,7 @@ Item {
                     deskCell.dragDY = centroid.scenePosition.y - deskCell.dragOriginY;
                     // The slot under the tile's centre.
                     const centre = deskCell.dragHomeX + deskCell.dragDX + panel.stripTileW / 2;
-                    const slot = panel.slotAtX(centre);
+                    const slot = panel.slotAtX(centre, panel.dragBounds);
                     panel.dragSlot = Math.max(0, Math.min(panel.slotIds.length - 1, slot));
                   }
                 }
