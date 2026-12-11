@@ -187,6 +187,51 @@ Item {
   // and the user's screen are untouched. Empty in the shell.
   readonly property string testScreen: String(Quickshell.env("MISSION_CONTROL_TEST_SCREEN") || "")
 
+  // Settings: this plugin's own entry in ~/.config/omarchy/shell.json, the
+  // object in plugins[] whose id is "henri.missioncontrol". Overlay plugins get
+  // no `settings` from the shell, so the file is read here: read-only, never
+  // written, and a change on disk applies live. A bad or half-written file
+  // keeps the last good values; a missing one keeps the defaults (all off).
+  // Testing hook: with MISSION_CONTROL_TEST_CONFIG=<file> that file is read
+  // instead, so a harness never touches the real one. Unset in the shell.
+  property var config: ({})
+  readonly property string configPath: String(Quickshell.env("MISSION_CONTROL_TEST_CONFIG") || "")
+      || Quickshell.env("HOME") + "/.config/omarchy/shell.json"
+  FileView {
+    path: root.configPath
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: {
+      try {
+        const doc = JSON.parse(text());
+        const list = doc && Array.isArray(doc.plugins) ? doc.plugins : [];
+        const entry = list.find(p => p && p.id === "henri.missioncontrol");
+        root.config = entry && typeof entry === "object" ? entry : ({});
+      } catch (e) {
+        // Keep the last good values.
+      }
+    }
+  }
+  // Spaces strip previews. Each is its own choice; all off is the plain strip.
+  // Overlapping windows in a preview are spread apart.
+  readonly property bool stripSpread: root.config.stripSpread === true
+  // How far spread windows may reach past the preview, as a share of it, to
+  // the sides (half that below). Only with stripSpread; 0 keeps them inside.
+  readonly property real stripOverflow: {
+    const v = root.config.stripOverflow;
+    return typeof v === "number" && isFinite(v) ? Math.max(0, Math.min(0.25, v)) : 0.10;
+  }
+  // Spread windows cast a shadow, have a thin edge and sit above the
+  // preview's border; the desktop behind them darkens a step.
+  readonly property bool stripDepth: root.config.stripDepth === true
+  // Previews fill the strip's band; the desktop numbers sit below it.
+  readonly property bool stripTallPreviews: root.config.stripTallPreviews === true
+  // A tap on a window in a preview focuses that window.
+  readonly property bool stripWindowClick: root.config.stripWindowClick === true
+  // The pointer on a window in a preview outlines that window.
+  readonly property bool stripWindowHover: root.config.stripWindowHover === true
+
   function validMode(value) {
     const m = String(value || "");
     return m === "app" || m === "desktop" ? m : "mission";
@@ -2350,16 +2395,20 @@ Item {
       readonly property real stripPad: Math.round(12 * uiScale)
       // Spread thumbnail copies may grow this far past their tile to the left
       // and right (a share of the tile); a spread tile gets that much extra
-      // room on each side.
-      readonly property real stripOverflow: 0.10
+      // room on each side. Zero unless the spread setting is on.
+      readonly property real stripOverflow: root.stripSpread ? root.stripOverflow : 0
       // Below the tile they may grow only half as far: the desktop's label
       // sits under that.
       readonly property real stripOverflowBelow: stripOverflow / 2
+      // The tallest a tile may be: the unfolded strip but for its padding,
+      // and the label band too unless the previews are tall.
+      readonly property real stripTileHMax:
+          stripFullH - (root.stripTallPreviews ? 0 : stripLabelBand) - stripPad * 2
       // Tile width before the gap is known (height-bound case): the upper
       // bound of the real one, so the room is never too small. Avoids a loop:
       // stripTileH depends on stripGap.
       readonly property real stripOverflowPx: Math.round(stripOverflow
-          * (stripFullH - stripPad * 2) * panel.width / panel.height)
+          * stripTileHMax * panel.width / panel.height)
       // The gap between two tiles; slotXs adds stripOverflowPx beside each
       // spread one.
       readonly property real stripGapBase: Math.round(22 * uiScale)
@@ -2376,7 +2425,7 @@ Item {
       readonly property int deskCount: Math.max(1, panel.slotIds.length)
       // 86% of the width for the row, leaving the right edge to the "+".
       readonly property real stripTileH: Math.min(
-          stripFullH - stripPad * 2,
+          stripTileHMax,
           ((panel.width * 0.86) - (deskCount - 1) * stripGap) / deskCount * (panel.height / panel.width))
       readonly property real stripTileW: stripTileH * panel.width / panel.height
       // The "+" is half a thumbnail wide, at the right edge (macOS).
@@ -2997,8 +3046,11 @@ Item {
             color: Util.alpha(panel.overlayInk, panel.hairlineAlpha)
           }
 
-          // Top of the thumbnail row: the tiles fill the unfolded strip.
-          readonly property real rowY: panel.stripPad
+          // Top of the thumbnail row: tall, the tiles fill the unfolded
+          // strip; otherwise centred in it above the labels.
+          readonly property real rowY: root.stripTallPreviews
+              ? panel.stripPad
+              : Math.round((panel.stripFullH - panel.stripTileH - panel.stripLabelBand) / 2)
           // Where the labels sit while the strip is folded: on their own,
           // centred in the band.
           readonly property real foldedLabelY: Math.round((panel.stripCollapsedH - panel.stripLabelBand) / 2)
@@ -3018,11 +3070,13 @@ Item {
               readonly property bool marked: panel.displayOrder[slotLabel.index] === panel.focusedTile
               x: panel.slotXs[slotLabel.index] ?? 0
               // Folded: on their own in the band. Unfolding, they travel down
-              // under the band, below the room a spread tile's windows take
-              // past its bottom (text is moved, never scaled).
-              y: panel.stripExpanded
+              // under the thumbnails; with tall previews under the band,
+              // below the room a spread tile's windows take past its bottom
+              // (text is moved, never scaled).
+              y: !panel.stripExpanded ? strip.foldedLabelY
+                 : root.stripTallPreviews
                  ? strip.rowY + panel.stripTileH + Math.round(panel.stripTileH * panel.stripOverflowBelow)
-                 : strip.foldedLabelY
+                 : strip.rowY + panel.stripTileH
               Behavior on y {
                 enabled: panel.stripAnimates
                 NumberAnimation {
@@ -3177,7 +3231,7 @@ Item {
               // past its bottom by stripOverflowBelow, to be readable at this
               // size; never above it, as the strip sits at the screen's top
               // edge.
-              readonly property var spread: panel.overlaps(deskCell.deskWindows)
+              readonly property var spread: root.stripSpread && panel.overlaps(deskCell.deskWindows)
                   ? panel.packInto(deskCell.deskWindows, deskCell.deskWindows.map((w, i) => i),
                                    -panel.stripTileW * panel.stripOverflow, 0,
                                    panel.stripTileW * (1 + 2 * panel.stripOverflow),
@@ -3339,7 +3393,7 @@ Item {
                         anchors.fill: parent
                         visible: !!copyView.spot
                         color: "#05060a"
-                        opacity: Math.max(0, thumbDim.opacity - (deskCell.spread ? thumbDim.spreadExtra : 0))
+                        opacity: Math.max(0, thumbDim.opacity - thumbDim.spreadExtra)
                       }
                     }
 
@@ -3347,7 +3401,7 @@ Item {
                     // wallpaper behind it; the hover outline replaces it.
                     Rectangle {
                       anchors.fill: parent
-                      visible: !!copyView.spot && !copyHover.hovered
+                      visible: !!copyView.spot && root.stripDepth && !copyHover.hovered
                       radius: copyView.cornerRadius
                       color: "transparent"
                       border.width: 1
@@ -3370,6 +3424,7 @@ Item {
 
                     HoverHandler {
                       id: copyHover
+                      enabled: root.stripWindowHover
                       onHoveredChanged: {
                         if (hovered)
                           thumb.hoverCopy = copyView;
@@ -3383,6 +3438,7 @@ Item {
                     // big view. The tile's own TapHandler skips taps on a
                     // copy, so a tap is one action, never two.
                     TapHandler {
+                      enabled: root.stripWindowClick
                       onTapped: root.focusWindow(String(copyView.modelData.address))
                     }
                   }
@@ -3427,11 +3483,11 @@ Item {
                     id: thumbDim
                     anchors.fill: parent
                     color: "#05060a"
-                    // Spread: the desktop recedes a step so its windows,
-                    // which sit above it, stand out.
-                    readonly property real spreadExtra: 0.12
+                    // Spread with depth: the desktop recedes a step so its
+                    // windows, which sit above it, stand out.
+                    readonly property real spreadExtra: deskCell.spread && root.stripDepth ? 0.12 : 0
                     readonly property real rest: deskCell.isFocused ? 0.0 : (deskHover.hovered || deskCell.held || deskCell.dropHover ? 0.10 : 0.28)
-                    opacity: Math.min(0.5, rest + (deskCell.spread ? spreadExtra : 0))
+                    opacity: Math.min(0.5, rest + spreadExtra)
                     Behavior on opacity {
                       NumberAnimation {
                         duration: Motion.instant
@@ -3443,15 +3499,16 @@ Item {
 
                 // Spread windows may reach past the tile, so they sit above
                 // the masked layer instead of in it -- shadows first, so no
-                // window's shadow falls on a neighbour. Above the desktop's
-                // border too (z), so the border never crosses a window: the
-                // whole tile is the back layer.
+                // window's shadow falls on a neighbour. With depth, above the
+                // desktop's border too (z), so the border never crosses a
+                // window: the whole tile is the back layer. Without, the
+                // border draws over them.
                 Item {
                   anchors.fill: parent
-                  z: 1
+                  z: root.stripDepth ? 1 : 0
 
                   Repeater {
-                    model: deskCell.spread ? deskCell.deskWindows : []
+                    model: deskCell.spread && root.stripDepth ? deskCell.deskWindows : []
                     delegate: RectangularShadow {
                       required property var modelData
                       required property int index
@@ -3559,10 +3616,11 @@ Item {
                 HoverHandler { id: deskHover }
                 // Switches the desktop and stays open, like the arrow and
                 // number keys (Henri: switching and closing at once felt wrong).
-                // Not on a window: that copy's TapHandler takes the tap.
+                // Not on a window when a tap on one focuses it: that copy's
+                // TapHandler takes the tap.
                 TapHandler {
                   onTapped: (eventPoint, button) => {
-                    if (deskCell.wsId >= 0 && !thumb.copyAt(eventPoint.position))
+                    if (deskCell.wsId >= 0 && !(root.stripWindowClick && thumb.copyAt(eventPoint.position)))
                       panel.switchTo(deskCell.wsId);
                   }
                 }

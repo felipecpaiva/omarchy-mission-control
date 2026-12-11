@@ -117,6 +117,34 @@ slide aside to make room. The numbers stay in place and the windows move, so
 `SUPER`+`n` follows the new order, and you stay on the desktop you were on.
 Needs the Lua config (all moves go to Hyprland as one Lua call).
 
+## Settings
+
+The Spaces strip previews have a few optional extras, all off by default. They
+live in the plugin's own entry in `~/.config/omarchy/shell.json`, the object in
+`plugins` whose `id` is `henri.missioncontrol`. The plugin only reads that file;
+changes apply live, also while the overview is open. With every extra on:
+
+```json
+{
+  "id": "henri.missioncontrol",
+  "stripSpread": true,
+  "stripOverflow": 0.10,
+  "stripDepth": true,
+  "stripTallPreviews": true,
+  "stripWindowClick": true,
+  "stripWindowHover": true
+}
+```
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `stripSpread` | `false` | Overlapping windows in a preview are spread apart, so each one shows |
+| `stripOverflow` | `0.10` | How far spread windows may reach past the preview, as a share of it, to the sides (half that below); 0 to 0.25, 0 keeps them inside. Only used with `stripSpread` |
+| `stripDepth` | `false` | Spread windows cast a shadow, have a thin edge and sit above the preview's border; the desktop behind them darkens a step |
+| `stripTallPreviews` | `false` | Previews fill the strip; the desktop numbers sit below it |
+| `stripWindowClick` | `false` | Clicking a window in a preview focuses that window instead of switching desktop |
+| `stripWindowHover` | `false` | The pointer on a window in a preview outlines that window, and the preview's own border stays at rest |
+
 ## Requirements
 
 Nothing to install — everything it uses ships with Omarchy.
